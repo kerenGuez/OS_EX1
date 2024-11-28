@@ -1,0 +1,3 @@
+/mnt/c/Users/Someone/Technion/Semester6/OS/HW/HW1/Mine/Wet/OS_EX1/skeleton_smash/cmake-build-debug/CMakeFiles/skeleton_smash.dir
+/mnt/c/Users/Someone/Technion/Semester6/OS/HW/HW1/Mine/Wet/OS_EX1/skeleton_smash/cmake-build-debug/CMakeFiles/edit_cache.dir
+/mnt/c/Users/Someone/Technion/Semester6/OS/HW/HW1/Mine/Wet/OS_EX1/skeleton_smash/cmake-build-debug/CMakeFiles/rebuild_cache.dir

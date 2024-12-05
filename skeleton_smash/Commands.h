@@ -2,6 +2,13 @@
 #define SMASH_COMMAND_H_
 
 #include <vector>
+#include <string>
+#include <list>
+#include <map> // Changed from unordered_map to map
+
+using std::string;
+using std::list;
+using std::map;
 
 #define COMMAND_MAX_LENGTH (200)
 #define COMMAND_MAX_ARGS (20)
@@ -9,12 +16,10 @@
 class Command {
     // TODO: Add your data members
 public:
+    const char *cmd_line;
     Command(const char *cmd_line);
-
     virtual ~Command();
-
     virtual void execute() = 0;
-
     //virtual void prepare();
     //virtual void cleanup();
     // TODO: Add your extra methods if needed
@@ -23,18 +28,13 @@ public:
 class BuiltInCommand : public Command {
 public:
     BuiltInCommand(const char *cmd_line);
-
-    virtual ~BuiltInCommand() {
-    }
+    virtual ~BuiltInCommand() {}
 };
 
 class ExternalCommand : public Command {
 public:
     ExternalCommand(const char *cmd_line);
-
-    virtual ~ExternalCommand() {
-    }
-
+    virtual ~ExternalCommand() {}
     void execute() override;
 };
 
@@ -42,10 +42,7 @@ class PipeCommand : public Command {
     // TODO: Add your data members
 public:
     PipeCommand(const char *cmd_line);
-
-    virtual ~PipeCommand() {
-    }
-
+    virtual ~PipeCommand() {}
     void execute() override;
 };
 
@@ -53,40 +50,28 @@ class RedirectionCommand : public Command {
     // TODO: Add your data members
 public:
     explicit RedirectionCommand(const char *cmd_line);
-
-    virtual ~RedirectionCommand() {
-    }
-
+    virtual ~RedirectionCommand() {}
     void execute() override;
 };
 
 class ChangeDirCommand : public BuiltInCommand {
     // TODO: Add your data members public:
     ChangeDirCommand(const char *cmd_line, char **plastPwd);
-
-    virtual ~ChangeDirCommand() {
-    }
-
+    virtual ~ChangeDirCommand() {}
     void execute() override;
 };
 
 class GetCurrDirCommand : public BuiltInCommand {
 public:
     GetCurrDirCommand(const char *cmd_line);
-
-    virtual ~GetCurrDirCommand() {
-    }
-
+    virtual ~GetCurrDirCommand() {}
     void execute() override;
 };
 
 class ShowPidCommand : public BuiltInCommand {
 public:
     ShowPidCommand(const char *cmd_line);
-
-    virtual ~ShowPidCommand() {
-    }
-
+    virtual ~ShowPidCommand() {}
     void execute() override;
 };
 
@@ -95,10 +80,7 @@ class JobsList;
 class QuitCommand : public BuiltInCommand {
     // TODO: Add your data members public:
     QuitCommand(const char *cmd_line, JobsList *jobs);
-
-    virtual ~QuitCommand() {
-    }
-
+    virtual ~QuitCommand() {}
     void execute() override;
 };
 
@@ -106,29 +88,31 @@ class QuitCommand : public BuiltInCommand {
 class JobsList {
 public:
     class JobEntry {
-        // TODO: Add your data members
+    public:
+        int job_id;
+        pid_t pid;
+        string command;
+        bool isStopped;
+        JobEntry(int jobId, pid_t pid,const string &cmd, bool isStopped) : job_id(jobId), pid(pid), command(cmd),
+                                                                              isStopped(isStopped) {}
     };
+private:
+    std::map<int, JobEntry> jobs;
+    int next_job_id;
 
     // TODO: Add your data members
 public:
     JobsList();
-
     ~JobsList();
 
-    void addJob(Command *cmd, bool isStopped = false);
-
+    // TODO: Changed arguments of addJob, check if it's ok
+    void addJob(pid_t pid, const std::string &command, bool isStopped);
     void printJobsList();
-
     void killAllJobs();
-
     void removeFinishedJobs();
-
     JobEntry *getJobById(int jobId);
-
     void removeJobById(int jobId);
-
     JobEntry *getLastJob(int *lastJobId);
-
     JobEntry *getLastStoppedJob(int *jobId);
 
     // TODO: Add extra methods or modify exisitng ones as needed
@@ -136,12 +120,10 @@ public:
 
 class JobsCommand : public BuiltInCommand {
     // TODO: Add your data members
+    JobsList *jobs; // Add this member variable
 public:
     JobsCommand(const char *cmd_line, JobsList *jobs);
-
-    virtual ~JobsCommand() {
-    }
-
+    virtual ~JobsCommand() {}
     void execute() override;
 };
 
@@ -149,10 +131,7 @@ class KillCommand : public BuiltInCommand {
     // TODO: Add your data members
 public:
     KillCommand(const char *cmd_line, JobsList *jobs);
-
-    virtual ~KillCommand() {
-    }
-
+    virtual ~KillCommand() {}
     void execute() override;
 };
 
@@ -160,30 +139,21 @@ class ForegroundCommand : public BuiltInCommand {
     // TODO: Add your data members
 public:
     ForegroundCommand(const char *cmd_line, JobsList *jobs);
-
-    virtual ~ForegroundCommand() {
-    }
-
+    virtual ~ForegroundCommand() {}
     void execute() override;
 };
 
 class ListDirCommand : public Command {
 public:
     ListDirCommand(const char *cmd_line);
-
-    virtual ~ListDirCommand() {
-    }
-
+    virtual ~ListDirCommand() {}
     void execute() override;
 };
 
 class WhoAmICommand : public Command {
 public:
     WhoAmICommand(const char *cmd_line);
-
-    virtual ~WhoAmICommand() {
-    }
-
+    virtual ~WhoAmICommand() {}
     void execute() override;
 };
 
@@ -191,7 +161,6 @@ class NetInfo : public Command {
     // TODO: Add your data members
 public:
     NetInfo(const char *cmd_line);
-
     virtual ~NetInfo() {
     }
 
@@ -225,6 +194,7 @@ private:
     SmallShell();
 
 public:
+    JobsList jobsList;
     Command *CreateCommand(const char *cmd_line);
 
     SmallShell(SmallShell const &) = delete; // disable copy ctor

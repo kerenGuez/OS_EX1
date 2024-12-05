@@ -87,31 +87,181 @@ SmallShell::~SmallShell() {
 /**
 * Creates and returns a pointer to Command class which matches the given command line (cmd_line)
 */
-Command *SmallShell::CreateCommand(const char *cmd_line) {
-    // For example:
-  /*
-  string cmd_s = _trim(string(cmd_line));
-  string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
+ExternalCommand::ExternalCommand(const char *cmd_line) : Command(cmd_line) {}
 
-  if (firstWord.compare("pwd") == 0) {
-    return new GetCurrDirCommand(cmd_line);
-  }
-  else if (firstWord.compare("showpid") == 0) {
-    return new ShowPidCommand(cmd_line);
-  }
-  else if ...
-  .....
-  else {
+void ExternalCommand::execute() {
+    char *args[COMMAND_MAX_ARGS];
+    bool is_background = _isBackgroundComamnd(cmd_line);
+    if (is_background) {
+        _removeBackgroundSign(const_cast<char*>(cmd_line));
+    }
+
+    int arg_count = _parseCommandLine(cmd_line, args);
+
+    pid_t pid = fork();
+    if (pid == -1) {
+        perror("smash error: fork failed");
+        goto cleanup;
+    }
+
+    if (pid == 0) {
+        // Child process
+        setpgrp();
+        if (strchr(cmd_line, '*') || strchr(cmd_line, '?')) {
+            // Complex command
+            char *bash_args[] = {(char *)"/bin/bash", (char *)"-c", (char *)cmd_line, nullptr};
+            execv("/bin/bash", bash_args);
+        } else {
+            // Simple command
+            execvp(args[0], args);
+        }
+        perror("smash error: exec failed");
+        exit(1);
+    } else {
+        // Parent process
+        if (!is_background) {
+            waitpid(pid, nullptr, 0);
+        } else {
+            SmallShell::getInstance().jobsList.addJob(pid, cmd_line, false);
+        }
+    }
+
+    cleanup:
+    for (int i = 0; i < arg_count; ++i) {
+        free(args[i]);
+    }
+}
+
+JobsCommand::JobsCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs){}
+BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line){}
+Command::~Command() {}
+Command::Command(const char *cmd_line) : cmd_line(cmd_line){}
+
+
+void JobsCommand::execute()
+{
+    this->jobs->printJobsList();
+}
+
+Command *SmallShell::CreateCommand(const char *cmd_line) {
+    string cmd_s = _trim(string(cmd_line));
+    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
+
+    if (firstWord == "jobs") {
+        return new JobsCommand(cmd_line, &jobsList);
+    }
+    // Add other built-in commands here...
+
+    // If not a built-in command, treat it as an external command
     return new ExternalCommand(cmd_line);
-  }
-  */
-    return nullptr;
 }
 
 void SmallShell::executeCommand(const char *cmd_line) {
     // TODO: Add your implementation here
-    // for example:
-    // Command* cmd = CreateCommand(cmd_line);
-    // cmd->execute();
+    Command *cmd = CreateCommand(cmd_line);
+    if (cmd) {
+        cmd->execute();
+        delete cmd;
+    }
     // Please note that you must fork smash process for some commands (e.g., external commands....)
+}
+
+JobsList::JobsList() : next_job_id(1) {}
+
+JobsList::~JobsList() { killAllJobs(); }
+
+// TODO: Changed arguments of addJob, check if it's ok
+void JobsList::addJob(pid_t pid, const std::string &command, bool isStopped) {
+    removeFinishedJobs();
+    int assigned_job_id = next_job_id++;
+    jobs.emplace(assigned_job_id, JobEntry(assigned_job_id, pid, command, isStopped));
+}
+
+void JobsList::printJobsList() {
+    removeFinishedJobs(); // Ensure finished jobs are not printed
+    for (const auto &pair: jobs) {
+        const JobEntry &job = pair.second;
+        std::cout << "[" << job.job_id << "] " << job.command << std::endl;
+    }
+}
+
+void JobsList::killAllJobs() {
+    removeFinishedJobs();
+    cout << "smash: sending SIGKILL signal to " << jobs.size() << " jobs:" << endl;
+    for (const auto &pair: jobs) {
+        const JobEntry &job = pair.second;
+        cout << job.pid << ": " << job.command << endl;
+        int kill_result = kill(job.pid, SIGKILL);
+        //TODO: Is this needed?
+        if (kill_result == -1) {
+            perror("smash error: kill failed");
+            return;
+        }
+    }
+    jobs.clear();
+}
+
+void JobsList::removeFinishedJobs() {
+    int status;
+    pid_t curr_job_id;
+    for (auto it = jobs.begin(); it != jobs.end();) {
+        curr_job_id = waitpid(it->second.pid, &status, WNOHANG);
+        if (curr_job_id == -1 || (!it->second.isStopped && curr_job_id > 0)) {
+            it = jobs.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    if (!jobs.empty()) {
+        next_job_id = (--jobs.end())->first + 1;
+    } else {
+        next_job_id = 1;
+    }
+}
+
+JobsList::JobEntry *JobsList::getJobById(int jobId) {
+    removeFinishedJobs();
+    auto it = jobs.find(jobId);
+    if (it != jobs.end()) {
+        return &(it->second);
+    }
+    return nullptr;
+}
+
+void JobsList::removeJobById(int jobId) {
+    jobs.erase(jobId);
+    if (!jobs.empty()) {
+        next_job_id = (--jobs.end())->first + 1;
+    } else {
+        next_job_id = 1;
+    }
+}
+
+JobsList::JobEntry *JobsList::getLastJob(int *lastJobId) {
+    removeFinishedJobs();
+    if (jobs.empty()) {
+        return nullptr;
+    }
+    auto it = --jobs.end();
+    if (lastJobId) {
+        *lastJobId = it->first;
+    }
+    return &(it->second);
+}
+
+JobsList::JobEntry *JobsList::getLastStoppedJob(int *jobId) {
+    removeFinishedJobs();
+    int maxStoppedId = -1;
+    for (const auto &job: jobs) {
+        if (job.second.isStopped && job.first > maxStoppedId) {
+            maxStoppedId = job.first;
+        }
+    }
+    if (maxStoppedId == -1) {
+        return nullptr;
+    }
+    if (jobId) {
+        *jobId = maxStoppedId;
+    }
+    return &(jobs.find(maxStoppedId)->second);
 }

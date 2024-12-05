@@ -6,5 +6,6 @@
 using namespace std;
 
 void ctrlCHandler(int sig_num) {
-    // TODO: Add your implementation
+    printf("smash: got ctrl-C\n");
+    exit(0);
 }

@@ -1,11 +1,12 @@
 #include <unistd.h>
-#include <string.h>
+#include <cstring>
 #include <iostream>
 #include <vector>
 #include <sstream>
 #include <sys/wait.h>
 #include <iomanip>
 #include "Commands.h"
+#include <algorithm>
 
 using namespace std;
 
@@ -21,6 +22,12 @@ const std::string WHITESPACE = " \n\r\t\f\v";
 #define FUNC_ENTRY()
 #define FUNC_EXIT()
 #endif
+
+void cleanupArgs(char* args[], int args_count) {
+    for (int i = 0; i < args_count; ++i) {
+        free(args[i]);
+    }
+}
 
 string _ltrim(const std::string &s) {
     size_t start = s.find_first_not_of(WHITESPACE);
@@ -76,14 +83,10 @@ void _removeBackgroundSign(char *cmd_line) {
 
 // TODO: Add your implementation for classes in Commands.h 
 
-SmallShell::SmallShell() {
-// TODO: add your implementation
-}
+SmallShell::SmallShell() : fg_pid(-1) {}
 
-SmallShell::~SmallShell() {
-// TODO: add your implementation
-}
 
+SmallShell::~SmallShell() = default;
 /**
 * Creates and returns a pointer to Command class which matches the given command line (cmd_line)
 */
@@ -101,7 +104,7 @@ void ExternalCommand::execute() {
     pid_t pid = fork();
     if (pid == -1) {
         perror("smash error: fork failed");
-        goto cleanup;
+        cleanupArgs(args, arg_count);
     }
 
     if (pid == 0) {
@@ -120,21 +123,19 @@ void ExternalCommand::execute() {
     } else {
         // Parent process
         if (!is_background) {
+            SmallShell& smash = SmallShell::getInstance();
+            smash.fg_pid = pid;
             waitpid(pid, nullptr, 0);
         } else {
             SmallShell::getInstance().jobsList.addJob(pid, cmd_line, false);
         }
     }
-
-    cleanup:
-    for (int i = 0; i < arg_count; ++i) {
-        free(args[i]);
-    }
 }
 
 JobsCommand::JobsCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs){}
 BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line){}
-Command::~Command() {}
+ForegroundCommand::ForegroundCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
+Command::~Command() = default;
 Command::Command(const char *cmd_line) : cmd_line(cmd_line){}
 
 
@@ -143,12 +144,81 @@ void JobsCommand::execute()
     this->jobs->printJobsList();
 }
 
+void ForegroundCommand::execute() {
+    jobs->removeFinishedJobs();
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count > 2) {
+        std::cerr << "smash error: fg: invalid arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    JobsList::JobEntry* job = nullptr;
+    int job_id = 0;
+
+    if (args_count == 1) {
+        job = jobs->getLastJob(&job_id);
+        if (!job) {
+            std::cerr << "smash error: fg: jobs list is empty" << std::endl;
+            cleanupArgs(args, args_count);
+            return;
+        }
+    } else {
+        std::string jobIdStr(args[1]);
+        if (!std::all_of(jobIdStr.begin(), jobIdStr.end(), ::isdigit)) {
+            std::cerr << "smash error: fg: invalid arguments" << std::endl;
+            cleanupArgs(args, args_count);
+            return;
+        }
+        job_id = std::stoi(jobIdStr);
+        job = jobs->getJobById(job_id);
+        if (!job) {
+            std::cerr << "smash error: fg: job-id " << job_id << " does not exist" << std::endl;
+            cleanupArgs(args, args_count);
+            return;
+        }
+    }
+
+    if (job->isStopped) {
+        if (kill(job->pid, SIGCONT) == -1) {
+            perror("smash error: SIGCONT failed");
+            cleanupArgs(args, args_count);
+            return;
+        }
+        job->isStopped = false;
+    }
+
+    SmallShell& smash = SmallShell::getInstance();
+    smash.fg_pid = job->pid;
+
+    std::cout << job->command << " " << job->pid << std::endl;
+    int status;
+    if (waitpid(job->pid, &status, WUNTRACED) == -1) {
+        perror("smash error: waitpid failed");
+    }
+
+    if (WIFEXITED(status) || WIFSIGNALED(status)) {
+        jobs->removeJobById(job_id);
+    } else if (WIFSTOPPED(status)) {
+        job->isStopped = true;
+    }
+
+    smash.fg_pid = -1;
+    cleanupArgs(args, args_count);
+}
+
+
 Command *SmallShell::CreateCommand(const char *cmd_line) {
     string cmd_s = _trim(string(cmd_line));
     string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
 
     if (firstWord == "jobs") {
         return new JobsCommand(cmd_line, &jobsList);
+    }
+    else if (firstWord == "fg") {
+        return new ForegroundCommand(cmd_line, &jobsList);
     }
     // Add other built-in commands here...
 

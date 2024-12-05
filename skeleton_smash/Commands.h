@@ -138,6 +138,7 @@ public:
 class ForegroundCommand : public BuiltInCommand {
     // TODO: Add your data members
 public:
+    JobsList *jobs;
     ForegroundCommand(const char *cmd_line, JobsList *jobs);
     virtual ~ForegroundCommand() {}
     void execute() override;
@@ -194,6 +195,7 @@ private:
     SmallShell();
 
 public:
+    pid_t fg_pid;
     JobsList jobsList;
     Command *CreateCommand(const char *cmd_line);
 

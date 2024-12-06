@@ -136,6 +136,17 @@ QuitCommand::QuitCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(
 KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
 ChpromptCommand::ChpromptCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+
+void GetCurrDirCommand::execute() {
+    char cwd[COMMAND_MAX_LENGTH];
+    auto pwd_result = getcwd(cwd, sizeof(cwd));
+    if (pwd_result != nullptr) {
+        std::cout << pwd_result << std::endl;
+    } else {
+        perror("smash error: getcwd failed");
+    }
+}
 
 void ShowPidCommand::execute() {
     SmallShell::getInstance();
@@ -288,12 +299,17 @@ void ForegroundCommand::execute() {
 
 Command *SmallShell::CreateCommand(const char *cmd_line) {
     string cmd_s = _trim(string(cmd_line));
-    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
+    if (cmd_s.empty()) {
+        return nullptr; // Return nullptr for empty commands
+    }
     std::string original_cmd_line(cmd_line);
     bool is_background = _isBackgroundComamnd(cmd_line);
     if (is_background) {
         _removeBackgroundSign(const_cast<char*>(cmd_line));
+        _removeBackgroundSign(const_cast<char*>(cmd_s.c_str()));
     }
+    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
+    firstWord = _trim(firstWord);
 
     if (firstWord == "jobs") {
         return new JobsCommand(cmd_line, &jobsList);
@@ -312,6 +328,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     else if (firstWord == "showpid") {
         return new ShowPidCommand(cmd_line);
+    }
+    else if (firstWord == "pwd") {
+        return new GetCurrDirCommand(cmd_line);
     }
 
     // Add other built-in commands here...

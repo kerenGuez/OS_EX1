@@ -139,6 +139,52 @@ ForegroundCommand::ForegroundCommand(const char *cmd_line, JobsList *jobs) : Bui
 Command::~Command() = default;
 Command::Command(const char *cmd_line) : cmd_line(cmd_line){}
 QuitCommand::QuitCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
+KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
+
+void KillCommand::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count != 3 || args[1][0] != '-') {
+        std::cerr << "smash error: kill: invalid arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    int signum;
+    try {
+        signum = std::stoi(args[1] + 1); // Skip the '-' character
+    } catch (const std::invalid_argument& e) {
+        std::cerr << "smash error: kill: invalid arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    int job_id;
+    try {
+        job_id = std::stoi(args[2]);
+    } catch (const std::invalid_argument& e) {
+        std::cerr << "smash error: kill: invalid arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    JobsList::JobEntry* job = jobs->getJobById(job_id);
+    if (!job) {
+        std::cerr << "smash error: kill: job-id " << job_id << " does not exist" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    if (kill(job->pid, signum) == -1) {
+        perror("smash error: kill failed");
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    std::cout << "signal number " << signum << " was sent to pid " << job->pid << std::endl;
+    cleanupArgs(args, args_count);
+}
 
 void QuitCommand::execute() {
     char* args[COMMAND_MAX_ARGS];
@@ -237,6 +283,10 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (firstWord == "quit") {
         return new QuitCommand(cmd_line, &jobsList);
     }
+    else if (firstWord == "kill") {
+        return new KillCommand(cmd_line, &jobsList);
+    }
+
     // Add other built-in commands here...
 
     // If not a built-in command, treat it as an external command
@@ -350,3 +400,4 @@ JobsList::JobEntry *JobsList::getLastStoppedJob(int *jobId) {
     }
     return &(jobs.find(maxStoppedId)->second);
 }
+

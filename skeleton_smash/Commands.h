@@ -133,6 +133,7 @@ public:
 class KillCommand : public BuiltInCommand {
     // TODO: Add your data members
 public:
+    JobsList *jobs;
     KillCommand(const char *cmd_line, JobsList *jobs);
     virtual ~KillCommand() {}
     void execute() override;

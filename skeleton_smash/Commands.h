@@ -33,7 +33,9 @@ public:
 
 class ExternalCommand : public Command {
 public:
-    ExternalCommand(const char *cmd_line);
+    bool is_background = false;
+    string original_cmd;
+    ExternalCommand(const char *cmd_line, bool is_background, string &original_cmd);
     virtual ~ExternalCommand() {}
     void execute() override;
 };
@@ -65,6 +67,13 @@ class GetCurrDirCommand : public BuiltInCommand {
 public:
     GetCurrDirCommand(const char *cmd_line);
     virtual ~GetCurrDirCommand() {}
+    void execute() override;
+};
+
+class ChpromptCommand : public BuiltInCommand {
+public:
+    ChpromptCommand(const char *cmd_line);
+    virtual ~ChpromptCommand() {}
     void execute() override;
 };
 
@@ -199,6 +208,7 @@ private:
     SmallShell();
 
 public:
+    string prompt;
     pid_t fg_pid;
     JobsList jobsList;
     Command *CreateCommand(const char *cmd_line);

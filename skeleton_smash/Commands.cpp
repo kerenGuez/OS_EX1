@@ -83,23 +83,17 @@ void _removeBackgroundSign(char *cmd_line) {
 
 // TODO: Add your implementation for classes in Commands.h 
 
-SmallShell::SmallShell() : fg_pid(-1) {}
+SmallShell::SmallShell() : prompt("smash"), fg_pid(-1) {}
 
 
 SmallShell::~SmallShell() = default;
 /**
 * Creates and returns a pointer to Command class which matches the given command line (cmd_line)
 */
-ExternalCommand::ExternalCommand(const char *cmd_line) : Command(cmd_line) {}
+ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
 
 void ExternalCommand::execute() {
-    std::string original_cmd_line(cmd_line); // Make a copy of the original cmd_line
     char *args[COMMAND_MAX_ARGS];
-    bool is_background = _isBackgroundComamnd(cmd_line);
-    if (is_background) {
-        _removeBackgroundSign(const_cast<char*>(cmd_line));
-    }
-
     int arg_count = _parseCommandLine(cmd_line, args);
 
     pid_t pid = fork();
@@ -128,7 +122,7 @@ void ExternalCommand::execute() {
             smash.fg_pid = pid;
             waitpid(pid, nullptr, 0);
         } else {
-            SmallShell::getInstance().jobsList.addJob(pid, original_cmd_line, false);
+            SmallShell::getInstance().jobsList.addJob(pid, original_cmd, false);
         }
     }
 }
@@ -140,6 +134,21 @@ Command::~Command() = default;
 Command::Command(const char *cmd_line) : cmd_line(cmd_line){}
 QuitCommand::QuitCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
 KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
+ChpromptCommand::ChpromptCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+
+void ChpromptCommand::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    SmallShell& smash = SmallShell::getInstance();
+    if (args_count == 1) {
+        smash.prompt = "smash";
+    } else {
+        smash.prompt = args[1];
+    }
+
+    cleanupArgs(args, args_count);
+}
 
 void KillCommand::execute() {
     char* args[COMMAND_MAX_ARGS];
@@ -273,6 +282,11 @@ void ForegroundCommand::execute() {
 Command *SmallShell::CreateCommand(const char *cmd_line) {
     string cmd_s = _trim(string(cmd_line));
     string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
+    std::string original_cmd_line(cmd_line);
+    bool is_background = _isBackgroundComamnd(cmd_line);
+    if (is_background) {
+        _removeBackgroundSign(const_cast<char*>(cmd_line));
+    }
 
     if (firstWord == "jobs") {
         return new JobsCommand(cmd_line, &jobsList);
@@ -286,11 +300,14 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (firstWord == "kill") {
         return new KillCommand(cmd_line, &jobsList);
     }
+    else if (firstWord == "chprompt") {
+        return new ChpromptCommand(cmd_line);
+    }
 
     // Add other built-in commands here...
 
     // If not a built-in command, treat it as an external command
-    return new ExternalCommand(cmd_line);
+    return new ExternalCommand(cmd_line, is_background, original_cmd_line);
 }
 
 void SmallShell::executeCommand(const char *cmd_line) {

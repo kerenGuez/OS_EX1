@@ -2,13 +2,13 @@
 #include <fcntl.h>
 #include <cstring>
 #include <iostream>
-#include <utility>
 #include <vector>
 #include <sstream>
 #include <sys/wait.h>
-#include <iomanip>
 #include "Commands.h"
 #include <algorithm>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 
 using namespace std;
 
@@ -141,6 +141,81 @@ ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) 
 GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 RedirectionCommand::RedirectionCommand(const char *cmd_line,const char *output_file, bool append)
         : Command(cmd_line), output_file(output_file), append(append) {}
+ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
+
+void ListDirCommand::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+    if (args_count > 2) {
+        std::cerr << "smash error: listdir: too many arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+    std::string path = (args_count == 1) ? "." : args[1];
+    listDirectory(path, 0);
+    cleanupArgs(args, args_count);
+}
+
+void ListDirCommand::listDirectory(const string &path, int indent) {
+    std::vector<FileEntry> entries;
+    if (!readEntries(path, entries)) return;
+
+    std::sort(entries.begin(), entries.end(), [](const FileEntry &a, const FileEntry &b) {
+        if (a.isDir != b.isDir) return a.isDir > b.isDir;
+        return a.name < b.name;
+    });
+
+    for (auto &e : entries) {
+        for (int i = 0; i < indent; i++) std::cout << "\t";
+        std::cout << e.name << "\n";
+        if (e.isDir) listDirectory(path + "/" + e.name, indent + 1);
+    }
+}
+
+bool ListDirCommand::readEntries(const std::string &path, std::vector<FileEntry> &entries) {
+    int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY);
+    if (fd < 0) {
+        perror("smash error: open failed");
+        return false;
+    }
+
+    char buf[4096];
+    for (;;) {
+        long nread = syscall(SYS_getdents, fd, buf, sizeof(buf));
+        if (nread < 0) {
+            perror("smash error: getdents failed");
+            close(fd);
+            return false;
+        }
+        if (nread == 0) break;
+
+        for (long bpos = 0; bpos < nread;) {
+            struct linux_dirent {
+                unsigned long  d_ino;
+                unsigned long  d_off;
+                unsigned short d_reclen;
+                char           d_name[];
+            };
+            auto* d = (linux_dirent*)(buf + bpos);
+            std::string name(d->d_name);
+            if (name != "." && name != "..") {
+                struct stat st;
+                if (stat((path + "/" + name).c_str(), &st) != 0) {
+                    perror("smash error: stat failed");
+                } else {
+                    entries.push_back({name, S_ISDIR(st.st_mode)});
+                }
+            }
+            bpos += d->d_reclen;
+        }
+    }
+
+    if (close(fd) != 0) {
+        perror("smash error: close failed");
+        return false;
+    }
+    return true;
+}
 
 void RedirectionCommand::execute() {
     string command = string(this->cmd_line);
@@ -379,6 +454,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     else if (firstWord == "pwd") {
         return new GetCurrDirCommand(cmd_line);
+    }
+    else if (firstWord == "listdir") {
+        return new ListDirCommand(cmd_line);
     }
 
     // Add other built-in commands here...

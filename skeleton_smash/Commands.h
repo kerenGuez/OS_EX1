@@ -164,6 +164,14 @@ public:
     ListDirCommand(const char *cmd_line);
     virtual ~ListDirCommand() {}
     void execute() override;
+private:
+    struct FileEntry {
+        std::string name;
+        bool isDir;
+    };
+
+    void listDirectory(const std::string &path, int indent);
+    static bool readEntries(const std::string &path, std::vector<FileEntry> &entries);
 };
 
 class WhoAmICommand : public Command {

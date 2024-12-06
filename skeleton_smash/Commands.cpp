@@ -135,6 +135,13 @@ Command::Command(const char *cmd_line) : cmd_line(cmd_line){}
 QuitCommand::QuitCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
 KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
 ChpromptCommand::ChpromptCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+
+void ShowPidCommand::execute() {
+    SmallShell::getInstance();
+    std::cout << "smash pid is " << getpid() << std::endl;
+}
+
 
 void ChpromptCommand::execute() {
     char* args[COMMAND_MAX_ARGS];
@@ -302,6 +309,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     else if (firstWord == "chprompt") {
         return new ChpromptCommand(cmd_line);
+    }
+    else if (firstWord == "showpid") {
+        return new ShowPidCommand(cmd_line);
     }
 
     // Add other built-in commands here...

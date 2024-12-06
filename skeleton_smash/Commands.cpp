@@ -1,6 +1,8 @@
 #include <unistd.h>
+#include <fcntl.h>
 #include <cstring>
 #include <iostream>
+#include <utility>
 #include <vector>
 #include <sstream>
 #include <sys/wait.h>
@@ -137,6 +139,43 @@ KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(
 ChpromptCommand::ChpromptCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+RedirectionCommand::RedirectionCommand(const char *cmd_line,const char *output_file, bool append)
+        : Command(cmd_line), output_file(output_file), append(append) {}
+
+void RedirectionCommand::execute() {
+    string command = string(this->cmd_line);
+    string out_file = string(this->output_file);
+    int stdout_fd = dup(STDOUT_FILENO);
+    if (stdout_fd == -1) {
+        perror("smash error: dup failed");
+        return;
+    }
+
+    int flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
+    int fd = open(out_file.c_str(), flags, 0644);
+    if (fd == -1) {
+        perror("smash error: open failed");
+        return;
+    }
+
+    if (dup2(fd, STDOUT_FILENO) == -1) {
+        perror("smash error: dup2 failed");
+        close(fd);
+        return;
+    }
+
+    close(fd);
+
+    // Execute the command
+    SmallShell& smash = SmallShell::getInstance();
+    smash.executeCommand(command.c_str());
+
+    // Restore stdout
+    if (dup2(stdout_fd, STDOUT_FILENO) == -1) {
+        perror("smash error: dup2 failed");
+    }
+    close(stdout_fd);
+}
 
 void GetCurrDirCommand::execute() {
     char cwd[COMMAND_MAX_LENGTH];
@@ -311,6 +350,15 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
     firstWord = _trim(firstWord);
 
+    // Check for redirection
+    size_t redir_pos = cmd_s.find('>');
+    if (redir_pos != string::npos) {
+        bool append = (cmd_s[redir_pos + 1] == '>');
+        string command = _trim(cmd_s.substr(0, redir_pos));
+        string output_file = _trim(cmd_s.substr(redir_pos + (append ? 2 : 1)));
+        return new RedirectionCommand(command.c_str(), output_file.c_str(), append);
+    }
+
     if (firstWord == "jobs") {
         return new JobsCommand(cmd_line, &jobsList);
     }
@@ -446,4 +494,3 @@ JobsList::JobEntry *JobsList::getLastStoppedJob(int *jobId) {
     }
     return &(jobs.find(maxStoppedId)->second);
 }
-

@@ -23,6 +23,9 @@ const std::string WHITESPACE = " \n\r\t\f\v";
 #define FUNC_EXIT()
 #endif
 
+/**
+formatting functions given by course instructors
+*/
 void cleanupArgs(char* args[], int args_count) {
     for (int i = 0; i < args_count; ++i) {
         free(args[i]);
@@ -83,13 +86,13 @@ void _removeBackgroundSign(char *cmd_line) {
 
 // TODO: Add your implementation for classes in Commands.h 
 
+/**
+ * Small Shell (Smash) implementation
+ */
 SmallShell::SmallShell() : prompt("smash"), fg_pid(-1) {}
 
-
 SmallShell::~SmallShell() = default;
-/**
-* Creates and returns a pointer to Command class which matches the given command line (cmd_line)
-*/
+
 ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
 
 void ExternalCommand::execute() {
@@ -138,22 +141,7 @@ ChpromptCommand::ChpromptCommand(const char *cmd_line) : BuiltInCommand(cmd_line
 ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 
-void GetCurrDirCommand::execute() {
-    char cwd[COMMAND_MAX_LENGTH];
-    auto pwd_result = getcwd(cwd, sizeof(cwd));
-    if (pwd_result != nullptr) {
-        std::cout << pwd_result << std::endl;
-    } else {
-        perror("smash error: getcwd failed");
-    }
-}
-
-void ShowPidCommand::execute() {
-    SmallShell::getInstance();
-    std::cout << "smash pid is " << getpid() << std::endl;
-}
-
-
+// chprompt command (built in command)
 void ChpromptCommand::execute() {
     char* args[COMMAND_MAX_ARGS];
     int args_count = _parseCommandLine(cmd_line, args);
@@ -167,6 +155,25 @@ void ChpromptCommand::execute() {
 
     cleanupArgs(args, args_count);
 }
+
+// show pid command (built in command)
+void ShowPidCommand::execute() {
+    SmallShell::getInstance();
+    std::cout << "smash pid is " << getpid() << std::endl;
+}
+
+// pwd command (built in command)
+void GetCurrDirCommand::execute() {
+    char cwd[COMMAND_MAX_LENGTH];
+    auto pwd_result = getcwd(cwd, sizeof(cwd));
+    if (pwd_result != nullptr) {
+        std::cout << pwd_result << std::endl;
+    } else {
+        perror("smash error: getcwd failed");
+    }
+}
+
+// cd command (built in command)
 
 void KillCommand::execute() {
     char* args[COMMAND_MAX_ARGS];
@@ -224,7 +231,6 @@ void QuitCommand::execute() {
     cleanupArgs(args, args_count);
     exit(0);
 }
-
 
 void JobsCommand::execute()
 {
@@ -296,7 +302,9 @@ void ForegroundCommand::execute() {
     cleanupArgs(args, args_count);
 }
 
-
+/**
+* Creates and returns a pointer to Command class which matches the given command line (cmd_line)
+*/
 Command *SmallShell::CreateCommand(const char *cmd_line) {
     string cmd_s = _trim(string(cmd_line));
     if (cmd_s.empty()) {
@@ -349,6 +357,9 @@ void SmallShell::executeCommand(const char *cmd_line) {
     // Please note that you must fork smash process for some commands (e.g., external commands....)
 }
 
+/**
+ * Job List class implementations
+ */
 JobsList::JobsList() : next_job_id(1) {}
 
 // TODO: Changed arguments of addJob, check if it's ok

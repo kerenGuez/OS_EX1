@@ -93,6 +93,7 @@ SmallShell::~SmallShell() = default;
 ExternalCommand::ExternalCommand(const char *cmd_line) : Command(cmd_line) {}
 
 void ExternalCommand::execute() {
+    std::string original_cmd_line(cmd_line); // Make a copy of the original cmd_line
     char *args[COMMAND_MAX_ARGS];
     bool is_background = _isBackgroundComamnd(cmd_line);
     if (is_background) {
@@ -127,7 +128,7 @@ void ExternalCommand::execute() {
             smash.fg_pid = pid;
             waitpid(pid, nullptr, 0);
         } else {
-            SmallShell::getInstance().jobsList.addJob(pid, cmd_line, false);
+            SmallShell::getInstance().jobsList.addJob(pid, original_cmd_line, false);
         }
     }
 }
@@ -137,6 +138,19 @@ BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line){}
 ForegroundCommand::ForegroundCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
 Command::~Command() = default;
 Command::Command(const char *cmd_line) : cmd_line(cmd_line){}
+QuitCommand::QuitCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
+
+void QuitCommand::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count > 1 && strcmp(args[1], "kill") == 0) {
+        jobs->killAllJobs();
+    }
+
+    cleanupArgs(args, args_count);
+    exit(0);
+}
 
 
 void JobsCommand::execute()
@@ -220,6 +234,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (firstWord == "fg") {
         return new ForegroundCommand(cmd_line, &jobsList);
     }
+    else if (firstWord == "quit") {
+        return new QuitCommand(cmd_line, &jobsList);
+    }
     // Add other built-in commands here...
 
     // If not a built-in command, treat it as an external command
@@ -237,8 +254,6 @@ void SmallShell::executeCommand(const char *cmd_line) {
 }
 
 JobsList::JobsList() : next_job_id(1) {}
-
-JobsList::~JobsList() { killAllJobs(); }
 
 // TODO: Changed arguments of addJob, check if it's ok
 void JobsList::addJob(pid_t pid, const std::string &command, bool isStopped) {

@@ -79,6 +79,8 @@ class JobsList;
 
 class QuitCommand : public BuiltInCommand {
     // TODO: Add your data members public:
+public:
+    JobsList *jobs;
     QuitCommand(const char *cmd_line, JobsList *jobs);
     virtual ~QuitCommand() {}
     void execute() override;
@@ -96,14 +98,15 @@ public:
         JobEntry(int jobId, pid_t pid,const string &cmd, bool isStopped) : job_id(jobId), pid(pid), command(cmd),
                                                                               isStopped(isStopped) {}
     };
-private:
+
     std::map<int, JobEntry> jobs;
+private:
     int next_job_id;
 
     // TODO: Add your data members
 public:
     JobsList();
-    ~JobsList();
+    ~JobsList() = default;
 
     // TODO: Changed arguments of addJob, check if it's ok
     void addJob(pid_t pid, const std::string &command, bool isStopped);

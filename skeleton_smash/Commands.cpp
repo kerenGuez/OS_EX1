@@ -9,7 +9,14 @@
 #include <algorithm>
 #include <sys/stat.h>
 #include <sys/syscall.h>
-
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/ioctl.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <cstring>
+#include <cerrno>
 using namespace std;
 
 const std::string WHITESPACE = " \n\r\t\f\v";
@@ -115,7 +122,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     firstWord = _trim(firstWord);
 
     // Check if the command matches an alias
-    SmallShell &smash = SmallShell::getInstance();
+    SmallShell& smash = SmallShell::getInstance();
     auto& aliases = smash.getAliases();
     auto aliasIter = aliases.find(firstWord);
     if (aliasIter != aliases.end()) {
@@ -123,6 +130,16 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
         cmd_s = _trim(expanded_cmd);
         firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
+    }
+
+    // Check for pipe commands
+    size_t pipe_pos = cmd_s.find("|&");
+    if (pipe_pos == string::npos) {
+        pipe_pos = cmd_s.find('|');
+    }
+    if (pipe_pos != string::npos) {
+        // Detected a pipe command
+        return new PipeCommand(cmd_line);
     }
 
     // Check for redirection
@@ -166,6 +183,12 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     else if (firstWord == "unalias") {
         return new unaliasCommand(cmd_line);
+    }
+    else if (firstWord == "whoami") {
+        return new WhoAmICommand(cmd_line);
+    }
+     else if (firstWord == "netinfo") {
+        return new NetInfo(cmd_line);
     }
     // If not a built-in command, treat it as an external command
     return new ExternalCommand(cmd_line, is_background, original_cmd_line);
@@ -512,7 +535,6 @@ void unaliasCommand::execute() {
 /**
  * External commands implementation
  */
-
 ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
 
 void ExternalCommand::execute() {
@@ -557,6 +579,190 @@ void ExternalCommand::execute() {
 RedirectionCommand::RedirectionCommand(const std::string &cmd_line, const std::string &command, const std::string &output_file, bool append)
         : Command(cmd_line.c_str()), output_file(output_file), command(command), append(append) {}
 ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
+WhoAmICommand::WhoAmICommand(const char *cmd_line) : Command(cmd_line) {}
+PipeCommand::PipeCommand(const char *cmd_line) : Command(cmd_line) {}
+NetInfo::NetInfo(const char *cmd_line) : Command(cmd_line) {}
+
+void WhoAmICommand::execute() {
+    uid_t uid = geteuid(); // Get the effective user ID
+    std::string username, homeDir;
+
+    // Get username and home directory using syscalls
+    getUserInfo(uid, username, homeDir);
+
+    // Print the result
+    std::cout << username << " " << homeDir << std::endl;
+}
+
+void WhoAmICommand::getUserInfo(uid_t uid, std::string &username, std::string &homeDir) {
+    int fd = open("/etc/passwd", O_RDONLY);
+    if (fd == -1) {
+        perror("smash error: open failed");
+        return;
+    }
+    char buffer[4096];
+    ssize_t bytesRead = 0;
+    string leftover;
+
+    while ((bytesRead = read(fd, buffer, sizeof(buffer))) > 0) {
+        string chunk(buffer, bytesRead);
+        leftover += chunk;
+
+        size_t lineEnd = 0;
+        while ((lineEnd = leftover.find('\n')) != std::string::npos) {
+            std::string line = leftover.substr(0, lineEnd);
+            leftover = leftover.substr(lineEnd + 1);
+
+            std::string user, uidStr, home;
+            size_t field = 0, start = 0;
+            uid_t entryUid = -1;
+
+            for (size_t i = 0; i <= line.size(); ++i) {
+                if (i == line.size() || line[i] == ':') {
+                    std::string fieldValue = line.substr(start, i - start);
+                    start = i + 1;
+
+                    switch (field++) {
+                        case 0:
+                            user = fieldValue; // Username
+                            break;
+                        case 2:
+                            uidStr = fieldValue; // UID
+                            entryUid = std::stoi(uidStr);
+                            break;
+                        case 5:
+                            home = fieldValue; // Home directory
+                            break;
+                    }
+                }
+            }
+
+            if (entryUid == uid) {
+                username = user;
+                homeDir = home;
+                if (close(fd) == -1) {
+                    perror("smash error: close failed");
+                }
+                fd = -1; // Prevent double close
+                return;
+            }
+        }
+    }
+
+    if (bytesRead == -1) {
+        perror("smash error: read failed");
+    }
+
+    if (fd != -1) { // Only close if not already closed
+        if (close(fd) == -1) {
+            perror("smash error: close failed");
+        }
+        fd = -1;
+    }
+}
+
+void PipeCommand::execute() {
+    // Determine the type of pipe and split the command
+    string cmd = cmd_line;
+    size_t pipe_pos = cmd.find("|&");
+    bool redirect_stderr = false;
+
+    if (pipe_pos == string::npos) {
+        pipe_pos = cmd.find('|');
+    } else {
+        redirect_stderr = true;
+    }
+
+    string command1 = _trim(cmd.substr(0, pipe_pos));
+    string command2 = _trim(cmd.substr(pipe_pos + (redirect_stderr ? 2 : 1)));
+
+    // Create a pipe
+    int pipe_fd[2];
+    if (pipe(pipe_fd) == -1) {
+        perror("smash error: pipe failed");
+        return;
+    }
+    SmallShell& smash = SmallShell::getInstance();
+
+    pid_t pid1 = fork();
+    if (pid1 == -1) {
+        perror("smash error: fork failed");
+        return;
+    }
+
+    if (pid1 == 0) {
+        // Child process 1 (command1)
+        setpgrp();
+        if (close(pipe_fd[0]) == -1) { // Close unused read end
+            perror("smash error: close failed");
+            exit(1); // Exit child process
+        }
+        if (dup2(pipe_fd[1], redirect_stderr ? STDERR_FILENO : STDOUT_FILENO) == -1) {
+            perror("smash error: dup2 failed");
+            exit(1); // Exit child process
+        }
+
+        if (close(pipe_fd[1]) == -1) { // Close write end after redirecting
+            perror("smash error: close failed");
+            exit(1); // Exit child process
+        }
+
+        // Execute command1 using CreateCommand
+        Command* cmd1 = smash.CreateCommand(command1.c_str());
+        if (cmd1) {
+            cmd1->execute();
+            delete cmd1;
+            exit(0); // Exit child process
+        }
+        exit(1);
+    }
+
+    pid_t pid2 = fork();
+    if (pid2 == -1) {
+        perror("smash error: fork failed");
+        return;
+    }
+
+    if (pid2 == 0) {
+        // Child process 2 (command2)
+        setpgrp();
+        if (close(pipe_fd[1]) == -1) { // Close unused write end
+            perror("smash error: close failed");
+            exit(1); // Exit child process
+        }
+        if (dup2(pipe_fd[0], STDIN_FILENO) == -1) { // Redirect stdin to pipe
+            perror("smash error: dup2 failed");
+            exit(1); // Exit child process
+        }
+
+        if (close(pipe_fd[0]) == -1) { // Close read end after redirecting
+            perror("smash error: close failed");
+            exit(1); // Exit child process
+        }
+
+          // Execute command1 using CreateCommand
+        Command* cmd2 = smash.CreateCommand(command2.c_str());
+        if (cmd2) {
+            cmd2->execute();
+            delete cmd2;
+            exit(1); // Exit child process
+        }
+        exit(0); // Exit child process 
+    }
+
+    // Parent process
+    if (close(pipe_fd[0]) == -1) { // Close read end
+        perror("smash error: close failed");
+    }
+
+    if (close(pipe_fd[1]) == -1) { // Close write end
+        perror("smash error: close failed");
+    }
+
+    waitpid(pid1, nullptr, 0); // Wait for command1
+    waitpid(pid2, nullptr, 0); // Wait for command2
+
+}
 
 void ListDirCommand::execute() {
     char* args[COMMAND_MAX_ARGS];
@@ -667,6 +873,178 @@ void RedirectionCommand::execute() {
     close(stdout_fd);
 }
 
+static ssize_t readLine(int fd, char* buffer, size_t max_len) {
+    size_t i = 0;
+    char c;
+    while (i < max_len - 1) {
+        ssize_t n = read(fd, &c, 1);
+        if (n < 0) {
+            perror("smash error: read failed");
+            return -1;
+        }
+        if (n == 0) { // EOF
+            break;
+        }
+        if (c == '\n') {
+            buffer[i++] = c;
+            break;
+        }
+        buffer[i++] = c;
+    }
+    buffer[i] = '\0';
+    return (ssize_t)i;
+}
+
+void NetInfo::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count < 2) {
+        std::cerr << "smash error: netinfo: interface not specified" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    std::string ifname = args[1];
+    cleanupArgs(args, args_count);
+
+    int sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0) {
+        perror("smash error: socket failed");
+        return;
+    }
+
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof(ifr));
+    strncpy(ifr.ifr_name, ifname.c_str(), IFNAMSIZ-1);
+
+    // Get IP Address
+    if (ioctl(sock, SIOCGIFADDR, &ifr) < 0) {
+        std::cerr << "smash error: netinfo: interface " << ifname << " does not exist" << std::endl;
+        close(sock);
+        return;
+    }
+    struct sockaddr_in* ip_addr = (struct sockaddr_in*)&ifr.ifr_addr;
+    char ip_str[INET_ADDRSTRLEN];
+    if (!inet_ntop(AF_INET, &ip_addr->sin_addr, ip_str, sizeof(ip_str))) {
+        perror("smash error: inet_ntop failed");
+        close(sock);
+        return;
+    }
+
+    // Get Netmask
+    if (ioctl(sock, SIOCGIFNETMASK, &ifr) < 0) {
+        perror("smash error: ioctl failed");
+        close(sock);
+        return;
+    }
+    struct sockaddr_in* nm_addr = (struct sockaddr_in*)&ifr.ifr_netmask;
+    char mask_str[INET_ADDRSTRLEN];
+    if (!inet_ntop(AF_INET, &nm_addr->sin_addr, mask_str, sizeof(mask_str))) {
+        perror("smash error: inet_ntop failed");
+        close(sock);
+        return;
+    }
+
+    close(sock);
+
+    // Get Default Gateway from /proc/net/route
+    std::string gateway_str;
+    {
+        int fd = open("/proc/net/route", O_RDONLY);
+        if (fd < 0) {
+            perror("smash error: open failed");
+            // Not having route info isn't fatal to the rest; we just won't print gateway.
+        } else {
+            char line[BUF_SIZE];
+            // Skip the header line
+            if (readLine(fd, line, sizeof(line)) < 0) {
+                // readLine already printed perror, just close and continue
+                close(fd);
+            } else {
+                while (true) {
+                    ssize_t rd = readLine(fd, line, sizeof(line));
+                    if (rd < 0) {
+                        // readLine printed error
+                        break;
+                    }
+                    if (rd == 0) { 
+                        // EOF
+                        break;
+                    }
+
+                    // Parse the line
+                    char iface[IFNAMSIZ];
+                    char dest[32], gate[32];
+                    if (sscanf(line, "%s %s %s", iface, dest, gate) == 3) {
+                        if (ifname == iface && strcmp(dest, "00000000") == 0) {
+                            unsigned long g;
+                            if (sscanf(gate, "%lx", &g) == 1) {
+                                struct in_addr ga;
+                                ga.s_addr = g;
+                                char g_ip[INET_ADDRSTRLEN];
+                                if (!inet_ntop(AF_INET, &ga, g_ip, sizeof(g_ip))) {
+                                    perror("smash error: inet_ntop failed");
+                                    break;
+                                }
+                                gateway_str = g_ip;
+                                break;
+                            }
+                        }
+                    }
+                }
+                close(fd);
+            }
+        }
+    }
+
+    // Get DNS servers from /etc/resolv.conf
+    std::string dns_list;
+    {
+        int fd = open("/etc/resolv.conf", O_RDONLY);
+        if (fd < 0) {
+            // If resolv.conf can't be opened, no DNS info
+            perror("smash error: open failed");
+        } else {
+            char line[BUF_SIZE];
+            while (true) {
+                ssize_t n = readLine(fd, line, sizeof(line));
+                if (n < 0) {
+                    // readLine printed error
+                    break;
+                }
+                if (n == 0) {
+                    // EOF
+                    break;
+                }
+                char* p = line;
+                while (*p == ' ' || *p == '\t') p++;
+                if (strncmp(p, "nameserver", 10) == 0) {
+                    p += 10;
+                    while (*p == ' ' || *p == '\t') p++;
+                    if (*p != '\0' && *p != '\n') {
+                        std::string dns_ip(p);
+                        // Remove trailing newline
+                        dns_ip.erase(dns_ip.find_last_not_of("\r\n")+1);
+                        if (!dns_list.empty()) dns_list += ", ";
+                        dns_list += dns_ip;
+                    }
+                }
+            }
+            close(fd);
+        }
+    }
+
+    // Print results
+    std::cout << "IP Address: " << ip_str << std::endl;
+    std::cout << "Subnet Mask: " << mask_str << std::endl;
+    if (!gateway_str.empty()) {
+        std::cout << "Default Gateway: " << gateway_str << std::endl;
+    }
+    if (!dns_list.empty()) {
+        std::cout << "DNS Servers: " << dns_list << std::endl;
+    }
+}
 
 /**
  * Job List class implementations

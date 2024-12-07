@@ -15,6 +15,7 @@ using std::map;
 
 #define COMMAND_MAX_LENGTH (200)
 #define COMMAND_MAX_ARGS (20)
+#define BUF_SIZE (4096)
 
 class Command {
     // TODO: Add your data members
@@ -184,6 +185,7 @@ public:
     WhoAmICommand(const char *cmd_line);
     virtual ~WhoAmICommand() {}
     void execute() override;
+    void getUserInfo(uid_t uid, string& username, string& homeDir);
 };
 
 class NetInfo : public Command {

@@ -54,7 +54,9 @@ public:
 class RedirectionCommand : public Command {
     // TODO: Add your data members
 public:
-    explicit RedirectionCommand(const char *cmd_line);
+    string output_file;
+    bool append;
+    RedirectionCommand(const char *cmd_line,const char *output_file, bool append);
     virtual ~RedirectionCommand() {}
     void execute() override;
 };
@@ -166,6 +168,14 @@ public:
     ListDirCommand(const char *cmd_line);
     virtual ~ListDirCommand() {}
     void execute() override;
+private:
+    struct FileEntry {
+        std::string name;
+        bool isDir;
+    };
+
+    void listDirectory(const std::string &path, int indent);
+    static bool readEntries(const std::string &path, std::vector<FileEntry> &entries);
 };
 
 class WhoAmICommand : public Command {

@@ -168,7 +168,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         return new unaliasCommand(cmd_line);
     }
     // If not a built-in command, treat it as an external command
-    return new ExternalCommand(cmd_s.c_str(), is_background, original_cmd_line);
+    return new ExternalCommand(cmd_line, is_background, original_cmd_line);
 }
 
 void SmallShell::executeCommand(const char *cmd_line) {

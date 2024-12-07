@@ -183,6 +183,7 @@ public:
     WhoAmICommand(const char *cmd_line);
     virtual ~WhoAmICommand() {}
     void execute() override;
+    void getUserInfo(uid_t uid, string& username, string& homeDir);
 };
 
 class NetInfo : public Command {

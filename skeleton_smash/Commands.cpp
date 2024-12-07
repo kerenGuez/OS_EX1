@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <pwd.h>
 
 using namespace std;
 
@@ -166,6 +167,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     else if (firstWord == "unalias") {
         return new unaliasCommand(cmd_line);
+    }
+    else if (firstWord == "whoami") {
+        return new WhoAmICommand(cmd_line);
     }
     // If not a built-in command, treat it as an external command
     return new ExternalCommand(cmd_s.c_str(), is_background, original_cmd_line);
@@ -507,7 +511,6 @@ void unaliasCommand::execute() {
 /**
  * External commands implementation
  */
-
 ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
 
 void ExternalCommand::execute() {
@@ -551,6 +554,85 @@ void ExternalCommand::execute() {
 RedirectionCommand::RedirectionCommand(const char *cmd_line,const char *output_file, bool append)
         : Command(cmd_line), output_file(output_file), append(append) {}
 ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
+WhoAmICommand::WhoAmICommand(const char *cmd_line) : Command(cmd_line) {}
+
+void WhoAmICommand::execute() {
+    uid_t uid = geteuid(); // Get the effective user ID
+    std::string username, homeDir;
+
+    // Get username and home directory using syscalls
+    getUserInfo(uid, username, homeDir);
+
+    // Print the result
+    std::cout << username << " " << homeDir << std::endl;
+}
+
+void WhoAmICommand::getUserInfo(uid_t uid, std::string &username, std::string &homeDir) {
+    int fd = open("/etc/passwd", O_RDONLY);
+    if (fd == -1) {
+        perror("smash error: open failed");
+        return;
+    }
+    char buffer[4096];
+    ssize_t bytesRead = 0;
+    string leftover;
+
+    while ((bytesRead = read(fd, buffer, sizeof(buffer))) > 0) {
+        string chunk(buffer, bytesRead);
+        leftover += chunk;
+
+        size_t lineEnd = 0;
+        while ((lineEnd = leftover.find('\n')) != std::string::npos) {
+            std::string line = leftover.substr(0, lineEnd);
+            leftover = leftover.substr(lineEnd + 1);
+
+            std::string user, uidStr, home;
+            size_t field = 0, start = 0;
+            uid_t entryUid = -1;
+
+            for (size_t i = 0; i <= line.size(); ++i) {
+                if (i == line.size() || line[i] == ':') {
+                    std::string fieldValue = line.substr(start, i - start);
+                    start = i + 1;
+
+                    switch (field++) {
+                        case 0:
+                            user = fieldValue; // Username
+                            break;
+                        case 2:
+                            uidStr = fieldValue; // UID
+                            entryUid = std::stoi(uidStr);
+                            break;
+                        case 5:
+                            home = fieldValue; // Home directory
+                            break;
+                    }
+                }
+            }
+
+            if (entryUid == uid) {
+                username = user;
+                homeDir = home;
+                if (close(fd) == -1) {
+                    perror("smash error: close failed");
+                }
+                fd = -1; // Prevent double close
+                return;
+            }
+        }
+    }
+
+    if (bytesRead == -1) {
+        perror("smash error: read failed");
+    }
+
+    if (fd != -1) { // Only close if not already closed
+        if (close(fd) == -1) {
+            perror("smash error: close failed");
+        }
+        fd = -1;
+    }
+}
 
 void ListDirCommand::execute() {
     char* args[COMMAND_MAX_ARGS];

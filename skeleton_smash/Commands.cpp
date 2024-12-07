@@ -147,6 +147,7 @@ GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_
 ChangeDirCommand::ChangeDirCommand(const char *cmd_line, char **plastPwd)
     : BuiltInCommand(cmd_line), plastPwd(plastPwd) {}
 aliasCommand::aliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+unaliasCommand::unaliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 
 // chprompt command (built in command)
 void ChpromptCommand::execute() {
@@ -408,6 +409,40 @@ void aliasCommand::execute() {
     cleanupArgs(args, args_count);
 }
 
+// unalias command (built in command)
+void unaliasCommand::execute() {
+    SmallShell& smash = SmallShell::getInstance();
+    auto& aliases = smash.getAliases();
+
+    char *args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    // Error handling: no arguments provided
+    if (args_count == 1) {
+        std::cerr << "smash error: unalias: not enough arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    // Iterate through the provided alias names
+    for (int i = 1; i < args_count; i++) {
+        string alias_name(args[i]);
+
+        // Check if the alias exists
+        if (aliases.find(alias_name) == aliases.end()) {
+            std::cerr << "smash error: unalias: " << alias_name << " alias does not exist" << std::endl;
+            cleanupArgs(args, args_count);
+            return;
+        }
+
+        // Remove the alias
+        aliases.erase(alias_name);
+    }
+
+    cleanupArgs(args, args_count);
+}
+
+
 /**
  * Small Shell class implementation
  */
@@ -464,6 +499,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     else if (firstWord == "alias") {
         return new aliasCommand(cmd_line);
+    }
+    else if (firstWord == "unalias") {
+        return new unaliasCommand(cmd_line);
     }
     // If not a built-in command, treat it as an external command
     return new ExternalCommand(cmd_s.c_str(), is_background, original_cmd_line);

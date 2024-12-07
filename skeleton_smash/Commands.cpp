@@ -99,169 +99,113 @@ SmallShell::~SmallShell() {
     }
 }
 
-/**
- * External commands implementation
- */
+//Creates and returns a pointer to Command class which matches the given command line (cmd_line)
+Command *SmallShell::CreateCommand(const char *cmd_line) {
+    string cmd_s = _trim(string(cmd_line));
+    if (cmd_s.empty()) {
+        return nullptr; // Return nullptr for empty commands
+    }
+    std::string original_cmd_line(cmd_line);
+    bool is_background = _isBackgroundComamnd(cmd_line);
+    if (is_background) {
+        _removeBackgroundSign(const_cast<char*>(cmd_line));
+        _removeBackgroundSign(const_cast<char*>(cmd_s.c_str()));
+    }
+    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
+    firstWord = _trim(firstWord);
 
-ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
-
-void ExternalCommand::execute() {
-    char *args[COMMAND_MAX_ARGS];
-    int arg_count = _parseCommandLine(cmd_line, args);
-
-    pid_t pid = fork();
-    if (pid == -1) {
-        perror("smash error: fork failed");
-        cleanupArgs(args, arg_count);
+    // Check if the command matches an alias
+    SmallShell &smash = SmallShell::getInstance();
+    auto& aliases = smash.getAliases();
+    auto aliasIter = aliases.find(firstWord);
+    if (aliasIter != aliases.end()) {
+        // Expand the alias
+        std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
+        cmd_s = _trim(expanded_cmd);
+        firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
     }
 
-    if (pid == 0) {
-        // Child process
-        setpgrp();
-        if (strchr(cmd_line, '*') || strchr(cmd_line, '?')) {
-            // Complex command
-            char *bash_args[] = {(char *)"/bin/bash", (char *)"-c", (char *)cmd_line, nullptr};
-            execv("/bin/bash", bash_args);
-        } else {
-            // Simple command
-            execvp(args[0], args);
-        }
-        perror("smash error: exec failed");
-        exit(1);
-    } else {
-        // Parent process
-        if (!is_background) {
-            SmallShell& smash = SmallShell::getInstance();
-            smash.fg_pid = pid;
-            waitpid(pid, nullptr, 0);
-        } else {
-            SmallShell::getInstance().jobsList.addJob(pid, original_cmd, false);
-        }
+    // Check for redirection
+    size_t redir_pos = cmd_s.find('>');
+    if (redir_pos != string::npos) {
+        bool append = (cmd_s[redir_pos + 1] == '>');
+        string command = _trim(cmd_s.substr(0, redir_pos));
+        string output_file = _trim(cmd_s.substr(redir_pos + (append ? 2 : 1)));
+        return new RedirectionCommand(command.c_str(), output_file.c_str(), append);
     }
+
+    if (firstWord == "jobs") {
+        return new JobsCommand(cmd_line, &jobsList);
+    }
+    else if (firstWord == "fg") {
+        return new ForegroundCommand(cmd_line, &jobsList);
+    }
+    else if (firstWord == "quit") {
+        return new QuitCommand(cmd_line, &jobsList);
+    }
+    else if (firstWord == "kill") {
+        return new KillCommand(cmd_line, &jobsList);
+    }
+    else if (firstWord == "chprompt") {
+        return new ChpromptCommand(cmd_line);
+    }
+    else if (firstWord == "showpid") {
+        return new ShowPidCommand(cmd_line);
+    }
+    else if (firstWord == "pwd") {
+        return new GetCurrDirCommand(cmd_line);
+    }
+    else if (firstWord == "listdir") {
+        return new ListDirCommand(cmd_line);
+    }
+    else if (firstWord == "cd") {
+        return new ChangeDirCommand(cmd_line, &plastPwd);
+    }
+    else if (firstWord == "alias") {
+        return new aliasCommand(cmd_line);
+    }
+    else if (firstWord == "unalias") {
+        return new unaliasCommand(cmd_line);
+    }
+    // If not a built-in command, treat it as an external command
+    return new ExternalCommand(cmd_s.c_str(), is_background, original_cmd_line);
 }
 
-JobsCommand::JobsCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs){}
-BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line){}
-ForegroundCommand::ForegroundCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
+void SmallShell::executeCommand(const char *cmd_line) {
+    // TODO: Add your implementation here
+    Command *cmd = CreateCommand(cmd_line);
+    if (cmd) {
+        cmd->execute();
+        delete cmd;
+    }
+    // Please note that you must fork smash process for some commands (e.g., external commands....)
+}
+
+map<string, string>& SmallShell::getAliases() {
+    return aliases;
+}
+
+bool SmallShell::isReservedCommand(const string &command) const {
+    return reservedCommands.find(command) != reservedCommands.end();
+}
+
+/**
+ * command class implementation
+ */
 Command::~Command() = default;
 Command::Command(const char *cmd_line) : cmd_line(cmd_line){}
+
+/**
+ * built in commands
+ */
+BuiltInCommand::BuiltInCommand(const char *cmd_line) : Command(cmd_line){}
+JobsCommand::JobsCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs){}
+ForegroundCommand::ForegroundCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
 QuitCommand::QuitCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
 KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(cmd_line), jobs(jobs) {}
 ChpromptCommand::ChpromptCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
-RedirectionCommand::RedirectionCommand(const char *cmd_line,const char *output_file, bool append)
-        : Command(cmd_line), output_file(output_file), append(append) {}
-ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
-
-void ListDirCommand::execute() {
-    char* args[COMMAND_MAX_ARGS];
-    int args_count = _parseCommandLine(cmd_line, args);
-    if (args_count > 2) {
-        std::cerr << "smash error: listdir: too many arguments" << std::endl;
-        cleanupArgs(args, args_count);
-        return;
-    }
-    std::string path = (args_count == 1) ? "." : args[1];
-    listDirectory(path, 0);
-    cleanupArgs(args, args_count);
-}
-
-void ListDirCommand::listDirectory(const string &path, int indent) {
-    std::vector<FileEntry> entries;
-    if (!readEntries(path, entries)) return;
-
-    std::sort(entries.begin(), entries.end(), [](const FileEntry &a, const FileEntry &b) {
-        if (a.isDir != b.isDir) return a.isDir > b.isDir;
-        return a.name < b.name;
-    });
-
-    for (auto &e : entries) {
-        for (int i = 0; i < indent; i++) std::cout << "\t";
-        std::cout << e.name << "\n";
-        if (e.isDir) listDirectory(path + "/" + e.name, indent + 1);
-    }
-}
-
-bool ListDirCommand::readEntries(const std::string &path, std::vector<FileEntry> &entries) {
-    int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY);
-    if (fd < 0) {
-        perror("smash error: open failed");
-        return false;
-    }
-
-    char buf[4096];
-    for (;;) {
-        long nread = syscall(SYS_getdents, fd, buf, sizeof(buf));
-        if (nread < 0) {
-            perror("smash error: getdents failed");
-            close(fd);
-            return false;
-        }
-        if (nread == 0) break;
-
-        for (long bpos = 0; bpos < nread;) {
-            struct linux_dirent {
-                unsigned long  d_ino;
-                unsigned long  d_off;
-                unsigned short d_reclen;
-                char           d_name[];
-            };
-            auto* d = (linux_dirent*)(buf + bpos);
-            std::string name(d->d_name);
-            if (name != "." && name != "..") {
-                struct stat st;
-                if (stat((path + "/" + name).c_str(), &st) != 0) {
-                    perror("smash error: stat failed");
-                } else {
-                    entries.push_back({name, S_ISDIR(st.st_mode)});
-                }
-            }
-            bpos += d->d_reclen;
-        }
-    }
-
-    if (close(fd) != 0) {
-        perror("smash error: close failed");
-        return false;
-    }
-    return true;
-}
-
-void RedirectionCommand::execute() {
-    string command = string(this->cmd_line);
-    string out_file = string(this->output_file);
-    int stdout_fd = dup(STDOUT_FILENO);
-    if (stdout_fd == -1) {
-        perror("smash error: dup failed");
-        return;
-    }
-
-    int flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
-    int fd = open(out_file.c_str(), flags, 0644);
-    if (fd == -1) {
-        perror("smash error: open failed");
-        return;
-    }
-
-    if (dup2(fd, STDOUT_FILENO) == -1) {
-        perror("smash error: dup2 failed");
-        close(fd);
-        return;
-    }
-
-    close(fd);
-
-    // Execute the command
-    SmallShell& smash = SmallShell::getInstance();
-    smash.executeCommand(command.c_str());
-
-    // Restore stdout
-    if (dup2(stdout_fd, STDOUT_FILENO) == -1) {
-        perror("smash error: dup2 failed");
-    }
-    close(stdout_fd);
-}
 ChangeDirCommand::ChangeDirCommand(const char *cmd_line, char **plastPwd)
     : BuiltInCommand(cmd_line), plastPwd(plastPwd) {}
 aliasCommand::aliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
@@ -560,100 +504,163 @@ void unaliasCommand::execute() {
     cleanupArgs(args, args_count);
 }
 
-
 /**
- * Small Shell class implementation
+ * External commands implementation
  */
 
-//Creates and returns a pointer to Command class which matches the given command line (cmd_line)
-Command *SmallShell::CreateCommand(const char *cmd_line) {
-    string cmd_s = _trim(string(cmd_line));
-    if (cmd_s.empty()) {
-        return nullptr; // Return nullptr for empty commands
-    }
-    std::string original_cmd_line(cmd_line);
-    bool is_background = _isBackgroundComamnd(cmd_line);
-    if (is_background) {
-        _removeBackgroundSign(const_cast<char*>(cmd_line));
-        _removeBackgroundSign(const_cast<char*>(cmd_s.c_str()));
-    }
-    string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
-    firstWord = _trim(firstWord);
+ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
 
-    // Check if the command matches an alias
-    SmallShell &smash = SmallShell::getInstance();
-    auto& aliases = smash.getAliases();
-    auto aliasIter = aliases.find(firstWord);
-    if (aliasIter != aliases.end()) {
-        // Expand the alias
-        std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
-        cmd_s = _trim(expanded_cmd);
-        firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
+void ExternalCommand::execute() {
+    char *args[COMMAND_MAX_ARGS];
+    int arg_count = _parseCommandLine(cmd_line, args);
+
+    pid_t pid = fork();
+    if (pid == -1) {
+        perror("smash error: fork failed");
+        cleanupArgs(args, arg_count);
     }
 
-    // Check for redirection
-    size_t redir_pos = cmd_s.find('>');
-    if (redir_pos != string::npos) {
-        bool append = (cmd_s[redir_pos + 1] == '>');
-        string command = _trim(cmd_s.substr(0, redir_pos));
-        string output_file = _trim(cmd_s.substr(redir_pos + (append ? 2 : 1)));
-        return new RedirectionCommand(command.c_str(), output_file.c_str(), append);
+    if (pid == 0) {
+        // Child process
+        setpgrp();
+        if (strchr(cmd_line, '*') || strchr(cmd_line, '?')) {
+            // Complex command
+            char *bash_args[] = {(char *)"/bin/bash", (char *)"-c", (char *)cmd_line, nullptr};
+            execv("/bin/bash", bash_args);
+        } else {
+            // Simple command
+            execvp(args[0], args);
+        }
+        perror("smash error: exec failed");
+        exit(1);
+    } else {
+        // Parent process
+        if (!is_background) {
+            SmallShell& smash = SmallShell::getInstance();
+            smash.fg_pid = pid;
+            waitpid(pid, nullptr, 0);
+        } else {
+            SmallShell::getInstance().jobsList.addJob(pid, original_cmd, false);
+        }
     }
-
-    if (firstWord == "jobs") {
-        return new JobsCommand(cmd_line, &jobsList);
-    }
-    else if (firstWord == "fg") {
-        return new ForegroundCommand(cmd_line, &jobsList);
-    }
-    else if (firstWord == "quit") {
-        return new QuitCommand(cmd_line, &jobsList);
-    }
-    else if (firstWord == "kill") {
-        return new KillCommand(cmd_line, &jobsList);
-    }
-    else if (firstWord == "chprompt") {
-        return new ChpromptCommand(cmd_line);
-    }
-    else if (firstWord == "showpid") {
-        return new ShowPidCommand(cmd_line);
-    }
-    else if (firstWord == "pwd") {
-        return new GetCurrDirCommand(cmd_line);
-    }
-    else if (firstWord == "listdir") {
-        return new ListDirCommand(cmd_line);
-    }
-    else if (firstWord == "cd") {
-        return new ChangeDirCommand(cmd_line, &plastPwd);
-    }
-    else if (firstWord == "alias") {
-        return new aliasCommand(cmd_line);
-    }
-    else if (firstWord == "unalias") {
-        return new unaliasCommand(cmd_line);
-    }
-    // If not a built-in command, treat it as an external command
-    return new ExternalCommand(cmd_s.c_str(), is_background, original_cmd_line);
 }
 
-void SmallShell::executeCommand(const char *cmd_line) {
-    // TODO: Add your implementation here
-    Command *cmd = CreateCommand(cmd_line);
-    if (cmd) {
-        cmd->execute();
-        delete cmd;
+/**
+ * special commands implementation
+ */
+RedirectionCommand::RedirectionCommand(const char *cmd_line,const char *output_file, bool append)
+        : Command(cmd_line), output_file(output_file), append(append) {}
+ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
+
+void ListDirCommand::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+    if (args_count > 2) {
+        std::cerr << "smash error: listdir: too many arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
     }
-    // Please note that you must fork smash process for some commands (e.g., external commands....)
+    std::string path = (args_count == 1) ? "." : args[1];
+    listDirectory(path, 0);
+    cleanupArgs(args, args_count);
 }
 
-map<string, string>& SmallShell::getAliases() {
-    return aliases;
+void ListDirCommand::listDirectory(const string &path, int indent) {
+    std::vector<FileEntry> entries;
+    if (!readEntries(path, entries)) return;
+
+    std::sort(entries.begin(), entries.end(), [](const FileEntry &a, const FileEntry &b) {
+        if (a.isDir != b.isDir) return a.isDir > b.isDir;
+        return a.name < b.name;
+    });
+
+    for (auto &e : entries) {
+        for (int i = 0; i < indent; i++) std::cout << "\t";
+        std::cout << e.name << "\n";
+        if (e.isDir) listDirectory(path + "/" + e.name, indent + 1);
+    }
 }
 
-bool SmallShell::isReservedCommand(const string &command) const {
-    return reservedCommands.find(command) != reservedCommands.end();
+bool ListDirCommand::readEntries(const std::string &path, std::vector<FileEntry> &entries) {
+    int fd = open(path.c_str(), O_RDONLY | O_DIRECTORY);
+    if (fd < 0) {
+        perror("smash error: open failed");
+        return false;
+    }
+
+    char buf[4096];
+    for (;;) {
+        long nread = syscall(SYS_getdents, fd, buf, sizeof(buf));
+        if (nread < 0) {
+            perror("smash error: getdents failed");
+            close(fd);
+            return false;
+        }
+        if (nread == 0) break;
+
+        for (long bpos = 0; bpos < nread;) {
+            struct linux_dirent {
+                unsigned long  d_ino;
+                unsigned long  d_off;
+                unsigned short d_reclen;
+                char           d_name[];
+            };
+            auto* d = (linux_dirent*)(buf + bpos);
+            std::string name(d->d_name);
+            if (name != "." && name != "..") {
+                struct stat st;
+                if (stat((path + "/" + name).c_str(), &st) != 0) {
+                    perror("smash error: stat failed");
+                } else {
+                    entries.push_back({name, S_ISDIR(st.st_mode)});
+                }
+            }
+            bpos += d->d_reclen;
+        }
+    }
+
+    if (close(fd) != 0) {
+        perror("smash error: close failed");
+        return false;
+    }
+    return true;
 }
+
+void RedirectionCommand::execute() {
+    string command = string(this->cmd_line);
+    string out_file = string(this->output_file);
+    int stdout_fd = dup(STDOUT_FILENO);
+    if (stdout_fd == -1) {
+        perror("smash error: dup failed");
+        return;
+    }
+
+    int flags = O_WRONLY | O_CREAT | (append ? O_APPEND : O_TRUNC);
+    int fd = open(out_file.c_str(), flags, 0644);
+    if (fd == -1) {
+        perror("smash error: open failed");
+        return;
+    }
+
+    if (dup2(fd, STDOUT_FILENO) == -1) {
+        perror("smash error: dup2 failed");
+        close(fd);
+        return;
+    }
+
+    close(fd);
+
+    // Execute the command
+    SmallShell& smash = SmallShell::getInstance();
+    smash.executeCommand(command.c_str());
+
+    // Restore stdout
+    if (dup2(stdout_fd, STDOUT_FILENO) == -1) {
+        perror("smash error: dup2 failed");
+    }
+    close(stdout_fd);
+}
+
 
 /**
  * Job List class implementations

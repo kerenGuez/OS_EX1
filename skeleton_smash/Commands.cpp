@@ -384,6 +384,9 @@ void QuitCommand::execute() {
 
 // kill command (built in command)
 void KillCommand::execute() {
+    jobs->removeFinishedJobs();
+    SmallShell& smash = SmallShell::getInstance();
+    auto smash_pid = smash.fg_pid;
     char* args[COMMAND_MAX_ARGS];
     int args_count = _parseCommandLine(cmd_line, args);
 
@@ -424,6 +427,9 @@ void KillCommand::execute() {
         return;
     }
 
+    if (job->pid == smash_pid) {
+        smash.fg_pid = -1;
+    }
     std::cout << "signal number " << signum << " was sent to pid " << job->pid << std::endl;
     cleanupArgs(args, args_count);
 }
@@ -539,6 +545,7 @@ void ExternalCommand::execute() {
             SmallShell& smash = SmallShell::getInstance();
             smash.fg_pid = pid;
             waitpid(pid, nullptr, 0);
+            smash.fg_pid = -1;
         } else {
             SmallShell::getInstance().jobsList.addJob(pid, original_cmd, false);
         }
@@ -701,9 +708,13 @@ void JobsList::killAllJobs() {
 void JobsList::removeFinishedJobs() {
     int status;
     pid_t curr_job_id;
+    SmallShell& smash = SmallShell::getInstance();
     for (auto it = jobs.begin(); it != jobs.end();) {
         curr_job_id = waitpid(it->second.pid, &status, WNOHANG);
         if (curr_job_id == -1 || (!it->second.isStopped && curr_job_id > 0)) {
+            if (it->second.pid == smash.fg_pid) {
+                smash.fg_pid = -1;
+            }
             it = jobs.erase(it);
         } else {
             ++it;

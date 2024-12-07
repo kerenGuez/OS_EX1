@@ -57,7 +57,8 @@ public:
 };
 
 class ChangeDirCommand : public BuiltInCommand {
-    // TODO: Add your data members public:
+    char **plastPwd; // the pointer to the last working directory
+public:
     ChangeDirCommand(const char *cmd_line, char **plastPwd);
     virtual ~ChangeDirCommand() {}
     void execute() override;
@@ -206,6 +207,7 @@ class SmallShell {
 private:
     // TODO: Add your data members
     SmallShell();
+    char *plastPwd;
 
 public:
     string prompt;

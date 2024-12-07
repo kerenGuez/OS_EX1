@@ -89,9 +89,13 @@ void _removeBackgroundSign(char *cmd_line) {
 /**
  * Small Shell (Smash) implementation
  */
-SmallShell::SmallShell() : prompt("smash"), fg_pid(-1) {}
+SmallShell::SmallShell() : plastPwd(nullptr), prompt("smash"), fg_pid(-1) {}
 
-SmallShell::~SmallShell() = default;
+SmallShell::~SmallShell() {
+    if (plastPwd) {
+        free(plastPwd);
+    }
+}
 
 ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
 
@@ -140,6 +144,8 @@ KillCommand::KillCommand(const char *cmd_line, JobsList *jobs) : BuiltInCommand(
 ChpromptCommand::ChpromptCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+ChangeDirCommand::ChangeDirCommand(const char *cmd_line, char **plastPwd)
+    : BuiltInCommand(cmd_line), plastPwd(plastPwd) {}
 
 // chprompt command (built in command)
 void ChpromptCommand::execute() {
@@ -174,6 +180,58 @@ void GetCurrDirCommand::execute() {
 }
 
 // cd command (built in command)
+void ChangeDirCommand::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count == 1) {
+        // No argument provided; no impact
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    if (args_count > 2) {
+        // Too many arguments error
+        std::cerr << "smash error: cd: too many arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    std::string path(args[1]);
+
+    if (path == "-") {
+        if (*plastPwd == nullptr) {
+            // OLDPWD not set error
+            std::cerr << "smash error: cd: OLDPWD not set" << std::endl;
+            cleanupArgs(args, args_count);
+            return;
+        }
+        path = *plastPwd;
+    }
+
+    // Store the current working directory
+    char current_directory[COMMAND_MAX_LENGTH];
+    if (!getcwd(current_directory, sizeof(current_directory))) {
+        perror("smash error: getcwd failed");
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    // Attempt to change the directory
+    if (chdir(path.c_str()) == -1) {
+        perror("smash error: chdir failed");
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    // Update the last working directory
+    if (*plastPwd) {
+        free(*plastPwd);
+    }
+    *plastPwd = strdup(current_directory);
+
+    cleanupArgs(args, args_count);
+}
 
 void KillCommand::execute() {
     char* args[COMMAND_MAX_ARGS];
@@ -340,8 +398,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (firstWord == "pwd") {
         return new GetCurrDirCommand(cmd_line);
     }
-
-    // Add other built-in commands here...
+    else if (firstWord == "cd") {
+        return new ChangeDirCommand(cmd_line, &plastPwd);
+    }
 
     // If not a built-in command, treat it as an external command
     return new ExternalCommand(cmd_line, is_background, original_cmd_line);

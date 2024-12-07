@@ -55,8 +55,9 @@ class RedirectionCommand : public Command {
     // TODO: Add your data members
 public:
     string output_file;
+    string command;
     bool append;
-    RedirectionCommand(const char *cmd_line,const char *output_file, bool append);
+    RedirectionCommand(const std::string &cmd_line, const std::string &command, const std::string &output_file, bool append);
     virtual ~RedirectionCommand() {}
     void execute() override;
 };

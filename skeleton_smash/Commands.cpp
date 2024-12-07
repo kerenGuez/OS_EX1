@@ -129,9 +129,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     size_t redir_pos = cmd_s.find('>');
     if (redir_pos != string::npos) {
         bool append = (cmd_s[redir_pos + 1] == '>');
-        string command = _trim(cmd_s.substr(0, redir_pos));
+        auto command = _trim(cmd_s.substr(0, redir_pos));
         string output_file = _trim(cmd_s.substr(redir_pos + (append ? 2 : 1)));
-        return new RedirectionCommand(command.c_str(), output_file.c_str(), append);
+        return new RedirectionCommand(cmd_line, command, output_file, append);
     }
 
     if (firstWord == "jobs") {
@@ -405,14 +405,13 @@ void KillCommand::execute() {
         return;
     }
 
-    int job_id;
-    try {
-        job_id = std::stoi(args[2]);
-    } catch (const std::invalid_argument& e) {
+    string job_id_str(args[2]);
+    if (!std::all_of(job_id_str.begin(), job_id_str.end(), ::isdigit)) {
         std::cerr << "smash error: kill: invalid arguments" << std::endl;
         cleanupArgs(args, args_count);
         return;
     }
+    int job_id = std::stoi(job_id_str);
 
     JobsList::JobEntry* job = jobs->getJobById(job_id);
     if (!job) {
@@ -555,8 +554,8 @@ void ExternalCommand::execute() {
 /**
  * special commands implementation
  */
-RedirectionCommand::RedirectionCommand(const char *cmd_line,const char *output_file, bool append)
-        : Command(cmd_line), output_file(output_file), append(append) {}
+RedirectionCommand::RedirectionCommand(const std::string &cmd_line, const std::string &command, const std::string &output_file, bool append)
+        : Command(cmd_line.c_str()), output_file(output_file), command(command), append(append) {}
 ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
 
 void ListDirCommand::execute() {
@@ -634,7 +633,7 @@ bool ListDirCommand::readEntries(const std::string &path, std::vector<FileEntry>
 }
 
 void RedirectionCommand::execute() {
-    string command = string(this->cmd_line);
+    string run_command = string(this->command);
     string out_file = string(this->output_file);
     int stdout_fd = dup(STDOUT_FILENO);
     if (stdout_fd == -1) {
@@ -657,9 +656,9 @@ void RedirectionCommand::execute() {
 
     close(fd);
 
-    // Execute the command
+    // Execute the run_command
     SmallShell& smash = SmallShell::getInstance();
-    smash.executeCommand(command.c_str());
+    smash.executeCommand(run_command.c_str());
 
     // Restore stdout
     if (dup2(stdout_fd, STDOUT_FILENO) == -1) {

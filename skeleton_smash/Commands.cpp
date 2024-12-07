@@ -146,6 +146,7 @@ ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) 
 GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 ChangeDirCommand::ChangeDirCommand(const char *cmd_line, char **plastPwd)
     : BuiltInCommand(cmd_line), plastPwd(plastPwd) {}
+aliasCommand::aliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 
 // chprompt command (built in command)
 void ChpromptCommand::execute() {
@@ -233,68 +234,13 @@ void ChangeDirCommand::execute() {
     cleanupArgs(args, args_count);
 }
 
-void KillCommand::execute() {
-    char* args[COMMAND_MAX_ARGS];
-    int args_count = _parseCommandLine(cmd_line, args);
-
-    if (args_count != 3 || args[1][0] != '-') {
-        std::cerr << "smash error: kill: invalid arguments" << std::endl;
-        cleanupArgs(args, args_count);
-        return;
-    }
-
-    int signum;
-    try {
-        signum = std::stoi(args[1] + 1); // Skip the '-' character
-    } catch (const std::invalid_argument& e) {
-        std::cerr << "smash error: kill: invalid arguments" << std::endl;
-        cleanupArgs(args, args_count);
-        return;
-    }
-
-    int job_id;
-    try {
-        job_id = std::stoi(args[2]);
-    } catch (const std::invalid_argument& e) {
-        std::cerr << "smash error: kill: invalid arguments" << std::endl;
-        cleanupArgs(args, args_count);
-        return;
-    }
-
-    JobsList::JobEntry* job = jobs->getJobById(job_id);
-    if (!job) {
-        std::cerr << "smash error: kill: job-id " << job_id << " does not exist" << std::endl;
-        cleanupArgs(args, args_count);
-        return;
-    }
-
-    if (kill(job->pid, signum) == -1) {
-        perror("smash error: kill failed");
-        cleanupArgs(args, args_count);
-        return;
-    }
-
-    std::cout << "signal number " << signum << " was sent to pid " << job->pid << std::endl;
-    cleanupArgs(args, args_count);
-}
-
-void QuitCommand::execute() {
-    char* args[COMMAND_MAX_ARGS];
-    int args_count = _parseCommandLine(cmd_line, args);
-
-    if (args_count > 1 && strcmp(args[1], "kill") == 0) {
-        jobs->killAllJobs();
-    }
-
-    cleanupArgs(args, args_count);
-    exit(0);
-}
-
+// jobs command (built in command)
 void JobsCommand::execute()
 {
     this->jobs->printJobsList();
 }
 
+// fg command (built in command)
 void ForegroundCommand::execute() {
     jobs->removeFinishedJobs();
     char* args[COMMAND_MAX_ARGS];
@@ -360,9 +306,113 @@ void ForegroundCommand::execute() {
     cleanupArgs(args, args_count);
 }
 
+// quit command (built in command)
+void QuitCommand::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count > 1 && strcmp(args[1], "kill") == 0) {
+        jobs->killAllJobs();
+    }
+
+    cleanupArgs(args, args_count);
+    exit(0);
+}
+
+// kill command (built in command)
+void KillCommand::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count != 3 || args[1][0] != '-') {
+        std::cerr << "smash error: kill: invalid arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    int signum;
+    try {
+        signum = std::stoi(args[1] + 1); // Skip the '-' character
+    } catch (const std::invalid_argument& e) {
+        std::cerr << "smash error: kill: invalid arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    int job_id;
+    try {
+        job_id = std::stoi(args[2]);
+    } catch (const std::invalid_argument& e) {
+        std::cerr << "smash error: kill: invalid arguments" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    JobsList::JobEntry* job = jobs->getJobById(job_id);
+    if (!job) {
+        std::cerr << "smash error: kill: job-id " << job_id << " does not exist" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    if (kill(job->pid, signum) == -1) {
+        perror("smash error: kill failed");
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    std::cout << "signal number " << signum << " was sent to pid " << job->pid << std::endl;
+    cleanupArgs(args, args_count);
+}
+
+// alias command (built in command)
+void aliasCommand::execute() {
+    SmallShell& smash = SmallShell::getInstance();
+    auto& aliases = smash.getAliases();
+
+    // Regex to validate the alias format
+    std::regex alias_regex("^alias ([a-zA-Z0-9_]+)='([^']*)'$");
+    std::smatch match;
+
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count == 1) {
+        // No arguments provided; list all aliases
+        for (const auto& entry : aliases) {
+            std::cout << entry.first << "='" << entry.second << "'" << std::endl;
+        }
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    string input = string(cmd_line);
+    if (std::regex_match(input, match, alias_regex)) {
+        string name = match[1];    // Extract the alias name
+        string command = match[2]; // Extract the aliased command
+
+        // Check if name is a reserved keyword or existing alias
+        if (aliases.find(name) != aliases.end() || smash.isReservedCommand(name)) {
+            std::cerr << "smash error: alias: " << name << " already exists or is a reserved command" << std::endl;
+            cleanupArgs(args, args_count);
+            return;
+        }
+
+        // Add the alias
+        aliases[name] = command;
+    } else {
+        // Invalid syntax
+        std::cerr << "smash error: alias: invalid alias format" << std::endl;
+    }
+
+    cleanupArgs(args, args_count);
+}
+
 /**
-* Creates and returns a pointer to Command class which matches the given command line (cmd_line)
-*/
+ * Small Shell class implementation
+ */
+
+//Creates and returns a pointer to Command class which matches the given command line (cmd_line)
 Command *SmallShell::CreateCommand(const char *cmd_line) {
     string cmd_s = _trim(string(cmd_line));
     if (cmd_s.empty()) {
@@ -376,6 +426,17 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
     firstWord = _trim(firstWord);
+
+    // Check if the command matches an alias
+    SmallShell &smash = SmallShell::getInstance();
+    auto& aliases = smash.getAliases();
+    auto aliasIter = aliases.find(firstWord);
+    if (aliasIter != aliases.end()) {
+        // Expand the alias
+        std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
+        cmd_s = _trim(expanded_cmd);
+        firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
+    }
 
     if (firstWord == "jobs") {
         return new JobsCommand(cmd_line, &jobsList);
@@ -401,9 +462,11 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (firstWord == "cd") {
         return new ChangeDirCommand(cmd_line, &plastPwd);
     }
-
+    else if (firstWord == "alias") {
+        return new aliasCommand(cmd_line);
+    }
     // If not a built-in command, treat it as an external command
-    return new ExternalCommand(cmd_line, is_background, original_cmd_line);
+    return new ExternalCommand(cmd_s.c_str(), is_background, original_cmd_line);
 }
 
 void SmallShell::executeCommand(const char *cmd_line) {
@@ -414,6 +477,14 @@ void SmallShell::executeCommand(const char *cmd_line) {
         delete cmd;
     }
     // Please note that you must fork smash process for some commands (e.g., external commands....)
+}
+
+map<string, string>& SmallShell::getAliases() {
+    return aliases;
+}
+
+bool SmallShell::isReservedCommand(const string &command) const {
+    return reservedCommands.find(command) != reservedCommands.end();
 }
 
 /**

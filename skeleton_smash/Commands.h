@@ -4,10 +4,13 @@
 #include <vector>
 #include <string>
 #include <list>
-#include <map> // Changed from unordered_map to map
+#include <set>
+#include <map> 
+#include <regex>
 
 using std::string;
 using std::list;
+using std::set;
 using std::map;
 
 #define COMMAND_MAX_LENGTH (200)
@@ -208,11 +211,13 @@ private:
     // TODO: Add your data members
     SmallShell();
     char *plastPwd;
+    map<string, string> aliases;
 
 public:
     string prompt;
     pid_t fg_pid;
     JobsList jobsList;
+    set<string> reservedCommands = {"quit", "chprompt", "showpid", "pwd", "cd", "jobs", "fg", "alias", "unalias", "kill", "listdir", "whoami", "netinfo", }; 
     Command *CreateCommand(const char *cmd_line);
 
     SmallShell(SmallShell const &) = delete; // disable copy ctor
@@ -229,6 +234,9 @@ public:
     void executeCommand(const char *cmd_line);
 
     // TODO: add extra methods as needed
+    map<string, string>& getAliases();
+
+    bool isReservedCommand(const string &command) const;
 };
 
 #endif //SMASH_COMMAND_H_

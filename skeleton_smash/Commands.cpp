@@ -97,6 +97,10 @@ SmallShell::~SmallShell() {
     }
 }
 
+/**
+ * External commands implementation
+ */
+
 ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
 
 void ExternalCommand::execute() {

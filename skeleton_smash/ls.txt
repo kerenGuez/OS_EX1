@@ -1,0 +1,18 @@
+total 2576
+drwxrwxr-x 5 student student    4096 Dec  6 12:50 cmake-build-debug
+-rw-rw-r-- 1 student student     155 Dec  6 12:50 CMakeLists.txt
+-rw-rw-r-- 1 student student   28598 Dec  7 17:10 Commands.cpp
+-rw-rw-r-- 1 student student    8335 Dec  6 12:50 Commands.cpp~
+-rw-rw-r-- 1 student student    6222 Dec  7 15:14 Commands.h
+-rw-rw-r-- 1 student student 1789264 Dec  7 17:10 Commands.o
+-rw-r--r-- 1 student student       0 Dec  7 17:12 ls.txt
+-rw-rw-r-- 1 student student     516 Dec  6 15:12 Makefile
+-rw-rw-r-- 1 student student    3057 Dec  6 12:50 README.txt
+-rw-rw-r-- 1 student student     593 Dec  6 12:50 signals.cpp
+-rw-rw-r-- 1 student student     113 Dec  6 12:50 signals.h
+-rw-rw-r-- 1 student student    8696 Dec  7 17:11 signals.o
+-rwxrwxr-x 1 student student  735128 Dec  7 17:11 smash
+-rw-rw-r-- 1 student student     535 Dec  6 12:50 smash.cpp
+-rw-rw-r-- 1 student student    9080 Dec  7 17:11 smash.o
+-rw-rw-r-- 1 student student     104 Dec  6 12:50 test_expected_output1.txt
+-rw-rw-r-- 1 student student      86 Dec  6 12:50 test_input1.txt

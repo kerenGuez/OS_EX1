@@ -116,7 +116,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     firstWord = _trim(firstWord);
 
     // Check if the command matches an alias
-    SmallShell &smash = SmallShell::getInstance();
+    SmallShell& smash = SmallShell::getInstance();
     auto& aliases = smash.getAliases();
     auto aliasIter = aliases.find(firstWord);
     if (aliasIter != aliases.end()) {
@@ -124,6 +124,16 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
         cmd_s = _trim(expanded_cmd);
         firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
+    }
+
+    // Check for pipe commands
+    size_t pipe_pos = cmd_s.find("|&");
+    if (pipe_pos == string::npos) {
+        pipe_pos = cmd_s.find('|');
+    }
+    if (pipe_pos != string::npos) {
+        // Detected a pipe command
+        return new PipeCommand(cmd_line);
     }
 
     // Check for redirection
@@ -555,6 +565,7 @@ RedirectionCommand::RedirectionCommand(const char *cmd_line,const char *output_f
         : Command(cmd_line), output_file(output_file), append(append) {}
 ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
 WhoAmICommand::WhoAmICommand(const char *cmd_line) : Command(cmd_line) {}
+PipeCommand::PipeCommand(const char *cmd_line) : Command(cmd_line) {}
 
 void WhoAmICommand::execute() {
     uid_t uid = geteuid(); // Get the effective user ID
@@ -632,6 +643,109 @@ void WhoAmICommand::getUserInfo(uid_t uid, std::string &username, std::string &h
         }
         fd = -1;
     }
+}
+
+void PipeCommand::execute() {
+    // Determine the type of pipe and split the command
+    string cmd = cmd_line;
+    size_t pipe_pos = cmd.find("|&");
+    bool redirect_stderr = false;
+
+    if (pipe_pos == string::npos) {
+        pipe_pos = cmd.find('|');
+    } else {
+        redirect_stderr = true;
+    }
+
+    string command1 = _trim(cmd.substr(0, pipe_pos));
+    string command2 = _trim(cmd.substr(pipe_pos + (redirect_stderr ? 2 : 1)));
+
+    // Create a pipe
+    int pipe_fd[2];
+    if (pipe(pipe_fd) == -1) {
+        perror("smash error: pipe failed");
+        return;
+    }
+    SmallShell& smash = SmallShell::getInstance();
+
+    pid_t pid1 = fork();
+    if (pid1 == -1) {
+        perror("smash error: fork failed");
+        return;
+    }
+
+    if (pid1 == 0) {
+        // Child process 1 (command1)
+        setpgrp();
+        if (close(pipe_fd[0]) == -1) { // Close unused read end
+            perror("smash error: close failed");
+            exit(1); // Exit child process
+        }
+        if (dup2(pipe_fd[1], redirect_stderr ? STDERR_FILENO : STDOUT_FILENO) == -1) {
+            perror("smash error: dup2 failed");
+            exit(1); // Exit child process
+        }
+
+        if (close(pipe_fd[1]) == -1) { // Close write end after redirecting
+            perror("smash error: close failed");
+            exit(1); // Exit child process
+        }
+
+        // Execute command1 using CreateCommand
+        Command* cmd1 = smash.CreateCommand(command1.c_str());
+        if (cmd1) {
+            cmd1->execute();
+            delete cmd1;
+            exit(0); // Exit child process
+        }
+        exit(1);
+    }
+
+    pid_t pid2 = fork();
+    if (pid2 == -1) {
+        perror("smash error: fork failed");
+        return;
+    }
+
+    if (pid2 == 0) {
+        // Child process 2 (command2)
+        setpgrp();
+        if (close(pipe_fd[1]) == -1) { // Close unused write end
+            perror("smash error: close failed");
+            exit(1); // Exit child process
+        }
+        if (dup2(pipe_fd[0], STDIN_FILENO) == -1) { // Redirect stdin to pipe
+            perror("smash error: dup2 failed");
+            exit(1); // Exit child process
+        }
+
+        if (close(pipe_fd[0]) == -1) { // Close read end after redirecting
+            perror("smash error: close failed");
+            exit(1); // Exit child process
+        }
+
+          // Execute command1 using CreateCommand
+        Command* cmd2 = smash.CreateCommand(command2.c_str());
+        if (cmd2) {
+            cmd2->execute();
+            delete cmd2;
+            exit(1); // Exit child process
+        }
+        exit(0); // Exit child process 
+    }
+
+    // Parent process
+    if (close(pipe_fd[0]) == -1) { // Close read end
+        perror("smash error: close failed");
+    }
+
+    if (close(pipe_fd[1]) == -1) { // Close write end
+        perror("smash error: close failed");
+    }
+
+    waitpid(pid1, nullptr, 0); // Wait for command1
+    waitpid(pid2, nullptr, 0); // Wait for command2
+
 }
 
 void ListDirCommand::execute() {

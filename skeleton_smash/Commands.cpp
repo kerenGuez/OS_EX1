@@ -9,8 +9,14 @@
 #include <algorithm>
 #include <sys/stat.h>
 #include <sys/syscall.h>
-#include <pwd.h>
-
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/ioctl.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <cstring>
+#include <cerrno>
 using namespace std;
 
 const std::string WHITESPACE = " \n\r\t\f\v";
@@ -180,6 +186,9 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
     else if (firstWord == "whoami") {
         return new WhoAmICommand(cmd_line);
+    }
+     else if (firstWord == "netinfo") {
+        return new NetInfo(cmd_line);
     }
     // If not a built-in command, treat it as an external command
     return new ExternalCommand(cmd_s.c_str(), is_background, original_cmd_line);
@@ -566,6 +575,7 @@ RedirectionCommand::RedirectionCommand(const char *cmd_line,const char *output_f
 ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
 WhoAmICommand::WhoAmICommand(const char *cmd_line) : Command(cmd_line) {}
 PipeCommand::PipeCommand(const char *cmd_line) : Command(cmd_line) {}
+NetInfo::NetInfo(const char *cmd_line) : Command(cmd_line) {}
 
 void WhoAmICommand::execute() {
     uid_t uid = geteuid(); // Get the effective user ID
@@ -857,6 +867,178 @@ void RedirectionCommand::execute() {
     close(stdout_fd);
 }
 
+static ssize_t readLine(int fd, char* buffer, size_t max_len) {
+    size_t i = 0;
+    char c;
+    while (i < max_len - 1) {
+        ssize_t n = read(fd, &c, 1);
+        if (n < 0) {
+            perror("smash error: read failed");
+            return -1;
+        }
+        if (n == 0) { // EOF
+            break;
+        }
+        if (c == '\n') {
+            buffer[i++] = c;
+            break;
+        }
+        buffer[i++] = c;
+    }
+    buffer[i] = '\0';
+    return (ssize_t)i;
+}
+
+void NetInfo::execute() {
+    char* args[COMMAND_MAX_ARGS];
+    int args_count = _parseCommandLine(cmd_line, args);
+
+    if (args_count < 2) {
+        std::cerr << "smash error: netinfo: interface not specified" << std::endl;
+        cleanupArgs(args, args_count);
+        return;
+    }
+
+    std::string ifname = args[1];
+    cleanupArgs(args, args_count);
+
+    int sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0) {
+        perror("smash error: socket failed");
+        return;
+    }
+
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof(ifr));
+    strncpy(ifr.ifr_name, ifname.c_str(), IFNAMSIZ-1);
+
+    // Get IP Address
+    if (ioctl(sock, SIOCGIFADDR, &ifr) < 0) {
+        std::cerr << "smash error: netinfo: interface " << ifname << " does not exist" << std::endl;
+        close(sock);
+        return;
+    }
+    struct sockaddr_in* ip_addr = (struct sockaddr_in*)&ifr.ifr_addr;
+    char ip_str[INET_ADDRSTRLEN];
+    if (!inet_ntop(AF_INET, &ip_addr->sin_addr, ip_str, sizeof(ip_str))) {
+        perror("smash error: inet_ntop failed");
+        close(sock);
+        return;
+    }
+
+    // Get Netmask
+    if (ioctl(sock, SIOCGIFNETMASK, &ifr) < 0) {
+        perror("smash error: ioctl failed");
+        close(sock);
+        return;
+    }
+    struct sockaddr_in* nm_addr = (struct sockaddr_in*)&ifr.ifr_netmask;
+    char mask_str[INET_ADDRSTRLEN];
+    if (!inet_ntop(AF_INET, &nm_addr->sin_addr, mask_str, sizeof(mask_str))) {
+        perror("smash error: inet_ntop failed");
+        close(sock);
+        return;
+    }
+
+    close(sock);
+
+    // Get Default Gateway from /proc/net/route
+    std::string gateway_str;
+    {
+        int fd = open("/proc/net/route", O_RDONLY);
+        if (fd < 0) {
+            perror("smash error: open failed");
+            // Not having route info isn't fatal to the rest; we just won't print gateway.
+        } else {
+            char line[BUF_SIZE];
+            // Skip the header line
+            if (readLine(fd, line, sizeof(line)) < 0) {
+                // readLine already printed perror, just close and continue
+                close(fd);
+            } else {
+                while (true) {
+                    ssize_t rd = readLine(fd, line, sizeof(line));
+                    if (rd < 0) {
+                        // readLine printed error
+                        break;
+                    }
+                    if (rd == 0) { 
+                        // EOF
+                        break;
+                    }
+
+                    // Parse the line
+                    char iface[IFNAMSIZ];
+                    char dest[32], gate[32];
+                    if (sscanf(line, "%s %s %s", iface, dest, gate) == 3) {
+                        if (ifname == iface && strcmp(dest, "00000000") == 0) {
+                            unsigned long g;
+                            if (sscanf(gate, "%lx", &g) == 1) {
+                                struct in_addr ga;
+                                ga.s_addr = g;
+                                char g_ip[INET_ADDRSTRLEN];
+                                if (!inet_ntop(AF_INET, &ga, g_ip, sizeof(g_ip))) {
+                                    perror("smash error: inet_ntop failed");
+                                    break;
+                                }
+                                gateway_str = g_ip;
+                                break;
+                            }
+                        }
+                    }
+                }
+                close(fd);
+            }
+        }
+    }
+
+    // Get DNS servers from /etc/resolv.conf
+    std::string dns_list;
+    {
+        int fd = open("/etc/resolv.conf", O_RDONLY);
+        if (fd < 0) {
+            // If resolv.conf can't be opened, no DNS info
+            perror("smash error: open failed");
+        } else {
+            char line[BUF_SIZE];
+            while (true) {
+                ssize_t n = readLine(fd, line, sizeof(line));
+                if (n < 0) {
+                    // readLine printed error
+                    break;
+                }
+                if (n == 0) {
+                    // EOF
+                    break;
+                }
+                char* p = line;
+                while (*p == ' ' || *p == '\t') p++;
+                if (strncmp(p, "nameserver", 10) == 0) {
+                    p += 10;
+                    while (*p == ' ' || *p == '\t') p++;
+                    if (*p != '\0' && *p != '\n') {
+                        std::string dns_ip(p);
+                        // Remove trailing newline
+                        dns_ip.erase(dns_ip.find_last_not_of("\r\n")+1);
+                        if (!dns_list.empty()) dns_list += ", ";
+                        dns_list += dns_ip;
+                    }
+                }
+            }
+            close(fd);
+        }
+    }
+
+    // Print results
+    std::cout << "IP Address: " << ip_str << std::endl;
+    std::cout << "Subnet Mask: " << mask_str << std::endl;
+    if (!gateway_str.empty()) {
+        std::cout << "Default Gateway: " << gateway_str << std::endl;
+    }
+    if (!dns_list.empty()) {
+        std::cout << "DNS Servers: " << dns_list << std::endl;
+    }
+}
 
 /**
  * Job List class implementations

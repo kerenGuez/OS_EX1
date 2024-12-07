@@ -15,6 +15,7 @@ using std::map;
 
 #define COMMAND_MAX_LENGTH (200)
 #define COMMAND_MAX_ARGS (20)
+#define BUF_SIZE (4096)
 
 class Command {
     // TODO: Add your data members

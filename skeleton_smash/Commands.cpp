@@ -698,7 +698,11 @@ void PipeCommand::execute() {
             perror("smash error: close failed");
             exit(1); // Exit child process
         }
-        if (dup2(pipe_fd[1], redirect_stderr ? STDERR_FILENO : STDOUT_FILENO) == -1) {
+        if (dup2(pipe_fd[1], STDOUT_FILENO) == -1) {
+            perror("smash error: dup2 failed");
+            exit(1); // Exit child process
+        }
+        if (redirect_stderr && dup2(pipe_fd[1], STDERR_FILENO) == -1) {
             perror("smash error: dup2 failed");
             exit(1); // Exit child process
         }
@@ -741,14 +745,14 @@ void PipeCommand::execute() {
             exit(1); // Exit child process
         }
 
-          // Execute command1 using CreateCommand
+        // Execute command2 using CreateCommand
         Command* cmd2 = smash.CreateCommand(command2.c_str());
         if (cmd2) {
             cmd2->execute();
             delete cmd2;
-            exit(1); // Exit child process
+            exit(0); // Exit child process
         }
-        exit(0); // Exit child process 
+        exit(1);
     }
 
     // Parent process
@@ -762,7 +766,6 @@ void PipeCommand::execute() {
 
     waitpid(pid1, nullptr, 0); // Wait for command1
     waitpid(pid2, nullptr, 0); // Wait for command2
-
 }
 
 void ListDirCommand::execute() {

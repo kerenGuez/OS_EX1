@@ -127,27 +127,11 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     auto aliasIter = aliases.find(firstWord);
     if (aliasIter != aliases.end()) {
         // Expand the alias
-        std::cout << "found alias " << firstWord << std::endl;
         std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
         cmd_s = _trim(expanded_cmd);
-        std::cout << "cmd_s " << cmd_s << std::endl;
         firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
         cmd_line = cmd_s.c_str(); // Update cmd_line
-        std::cout << "new first word " << firstWord << std::endl;
-        std::cout << "new command line " << cmd_line << std::endl;
     }
-
-    // // Check for pipe commands
-    // size_t pipe_pos = cmd_s.find("|&");
-    // if (pipe_pos == string::npos) {
-    //     pipe_pos = cmd_s.find('|');
-    // }
-    // if (pipe_pos != string::npos) {
-    //     // Detected a pipe command
-    //     std::cout << "pipe command line " << cmd_line << std::endl;
-    //     std::cout << "pipe command line string " << cmd_s << std::endl;
-    //     return new PipeCommand(cmd_line);
-    // }
 
     // Check for pipe commands
     size_t pipe_pos = cmd_s.find("|&");
@@ -160,16 +144,10 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
 
     if (pipe_pos != string::npos) {
-        // Detected a pipe command
-        std::cout << "pipe command line: " << cmd_line << std::endl;
-        std::cout << "pipe command line string: " << cmd_s << std::endl;
-        
+        // Detected a pipe command        
         // Split the command into two parts
         std::string command1 = _trim(cmd_s.substr(0, pipe_pos));
         std::string command2 = _trim(cmd_s.substr(pipe_pos + (redirect_stderr ? 2 : 1)));
-        
-        std::cout << "command1: [" << command1 << "]" << std::endl;
-        std::cout << "command2: [" << command2 << "]" << std::endl;
         
         return new PipeCommand(cmd_line, command1, command2, redirect_stderr);
     }
@@ -805,9 +783,6 @@ void WhoAmICommand::getUserInfo(uid_t uid, std::string &username, std::string &h
 // }
 
 void PipeCommand::execute() {
-    // Determine the type of pipe and split the command
-    std::cout << "Executing PipeCommand: [" << command1 << "] | [" << command2 << "]" << std::endl;
-
     // Create a pipe
     int pipe_fd[2];
     if (pipe(pipe_fd) == -1) {

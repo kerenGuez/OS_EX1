@@ -144,11 +144,11 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     }
 
     if (pipe_pos != string::npos) {
-        // Detected a pipe command        
+        // Detected a pipe command
         // Split the command into two parts
         std::string command1 = _trim(cmd_s.substr(0, pipe_pos));
         std::string command2 = _trim(cmd_s.substr(pipe_pos + (redirect_stderr ? 2 : 1)));
-        
+
         return new PipeCommand(cmd_line, command1, command2, redirect_stderr);
     }
 
@@ -197,7 +197,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (firstWord == "whoami") {
         return new WhoAmICommand(cmd_line);
     }
-     else if (firstWord == "netinfo") {
+    else if (firstWord == "netinfo") {
         return new NetInfo(cmd_line);
     }
     // If not a built-in command, treat it as an external command
@@ -240,7 +240,7 @@ ChpromptCommand::ChpromptCommand(const char *cmd_line) : BuiltInCommand(cmd_line
 ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 ChangeDirCommand::ChangeDirCommand(const char *cmd_line, char **plastPwd)
-    : BuiltInCommand(cmd_line), plastPwd(plastPwd) {}
+        : BuiltInCommand(cmd_line), plastPwd(plastPwd) {}
 aliasCommand::aliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 unaliasCommand::unaliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 
@@ -671,117 +671,6 @@ void WhoAmICommand::getUserInfo(uid_t uid, std::string &username, std::string &h
     }
 }
 
-// void PipeCommand::execute() {
-//     // Determine the type of pipe and split the command
-//     std::cout << "before command line in PipeCommand: " << cmd_line << std::endl;
-
-//     string cmd = string(cmd_line);
-
-//     std::cout << "Full command line in PipeCommand: " << cmd << std::endl;
-
-//     size_t pipe_pos = cmd.find("|&");
-//     bool redirect_stderr = false;
-
-//     if (pipe_pos == string::npos) {
-//         pipe_pos = cmd.find('|');
-//     } else {
-//         redirect_stderr = true;
-//     }
-
-//     string command1 = _trim(cmd.substr(0, pipe_pos));
-//     string command2 = _trim(cmd.substr(pipe_pos + (redirect_stderr ? 2 : 1)));
-
-//     std::cout << "command1 " << command1 << std::endl;
-//     std::cout << "command2 " << command2 << std::endl;
-
-//     // Create a pipe
-//     int pipe_fd[2];
-//     if (pipe(pipe_fd) == -1) {
-//         perror("smash error: pipe failed");
-//         return;
-//     }
-//     SmallShell& smash = SmallShell::getInstance();
-
-//     pid_t pid1 = fork();
-//     if (pid1 == -1) {
-//         perror("smash error: fork failed");
-//         return;
-//     }
-
-//     if (pid1 == 0) {
-//         // Child process 1 (command1)
-//         setpgrp();
-//         if (close(pipe_fd[0]) == -1) { // Close unused read end
-//             perror("smash error: close failed");
-//             exit(1); // Exit child process
-//         }
-//         if (dup2(pipe_fd[1], redirect_stderr ? STDERR_FILENO : STDOUT_FILENO) == -1) {
-//             perror("smash error: dup2 failed");
-//             exit(1); // Exit child process
-//         }
-
-//         if (close(pipe_fd[1]) == -1) { // Close write end after redirecting
-//             perror("smash error: close failed");
-//             exit(1); // Exit child process
-//         }
-
-//         // Execute command1 using CreateCommand
-//         Command* cmd1 = smash.CreateCommand(command1.c_str());
-//         if (cmd1) {
-//             cmd1->execute();
-//             delete cmd1;
-//             exit(0); // Exit child process
-//         }
-//         exit(1);
-//     }
-
-//     pid_t pid2 = fork();
-//     if (pid2 == -1) {
-//         perror("smash error: fork failed");
-//         return;
-//     }
-
-//     if (pid2 == 0) {
-//         // Child process 2 (command2)
-//         setpgrp();
-//         if (close(pipe_fd[1]) == -1) { // Close unused write end
-//             perror("smash error: close failed");
-//             exit(1); // Exit child process
-//         }
-//         if (dup2(pipe_fd[0], STDIN_FILENO) == -1) { // Redirect stdin to pipe
-//             perror("smash error: dup2 failed");
-//             exit(1); // Exit child process
-//         }
-
-//         if (close(pipe_fd[0]) == -1) { // Close read end after redirecting
-//             perror("smash error: close failed");
-//             exit(1); // Exit child process
-//         }
-
-//           // Execute command1 using CreateCommand
-//         Command* cmd2 = smash.CreateCommand(command2.c_str());
-//         if (cmd2) {
-//             cmd2->execute();
-//             delete cmd2;
-//             exit(1); // Exit child process
-//         }
-//         exit(0); // Exit child process 
-//     }
-
-//     // Parent process
-//     if (close(pipe_fd[0]) == -1) { // Close read end
-//         perror("smash error: close failed");
-//     }
-
-//     if (close(pipe_fd[1]) == -1) { // Close write end
-//         perror("smash error: close failed");
-//     }
-
-//     waitpid(pid1, nullptr, 0); // Wait for command1
-//     waitpid(pid2, nullptr, 0); // Wait for command2
-
-// }
-
 void PipeCommand::execute() {
     // Create a pipe
     int pipe_fd[2];
@@ -808,13 +697,9 @@ void PipeCommand::execute() {
             perror("smash error: dup2 failed");
             exit(1); // Exit child process
         }
+
         if (redirect_stderr && dup2(pipe_fd[1], STDERR_FILENO) == -1) {
             perror("smash error: dup2 failed");
-            exit(1); // Exit child process
-        }
-
-        if (close(pipe_fd[1]) == -1) { // Close write end after redirecting
-            perror("smash error: close failed");
             exit(1); // Exit child process
         }
 
@@ -858,7 +743,7 @@ void PipeCommand::execute() {
             delete cmd2;
             exit(0); // Exit child process
         }
-        exit(1);
+        exit(1); // Exit child process
     }
 
     // Parent process
@@ -872,6 +757,7 @@ void PipeCommand::execute() {
 
     waitpid(pid1, nullptr, 0); // Wait for command1
     waitpid(pid2, nullptr, 0); // Wait for command2
+
 }
 
 void ListDirCommand::execute() {
@@ -1078,7 +964,7 @@ void NetInfo::execute() {
                         // readLine printed error
                         break;
                     }
-                    if (rd == 0) { 
+                    if (rd == 0) {
                         // EOF
                         break;
                     }

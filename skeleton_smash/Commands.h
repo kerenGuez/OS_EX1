@@ -44,10 +44,20 @@ public:
     void execute() override;
 };
 
+// class PipeCommand : public Command {
+//     // TODO: Add your data members
+// public:
+//     PipeCommand(const char *cmd_line);
+//     virtual ~PipeCommand() {}
+//     void execute() override;
+// };
+
 class PipeCommand : public Command {
-    // TODO: Add your data members
 public:
-    PipeCommand(const char *cmd_line);
+    string command1;
+    string command2;
+    bool redirect_stderr;
+    PipeCommand(const std::string& cmd_line, const std::string& cmd1, const std::string& cmd2, bool redirect_stderr);
     virtual ~PipeCommand() {}
     void execute() override;
 };

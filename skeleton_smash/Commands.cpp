@@ -127,20 +127,51 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     auto aliasIter = aliases.find(firstWord);
     if (aliasIter != aliases.end()) {
         // Expand the alias
+        std::cout << "found alias " << firstWord << std::endl;
         std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
         cmd_s = _trim(expanded_cmd);
+        std::cout << "cmd_s " << cmd_s << std::endl;
         firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
         cmd_line = cmd_s.c_str(); // Update cmd_line
+        std::cout << "new first word " << firstWord << std::endl;
+        std::cout << "new command line " << cmd_line << std::endl;
     }
+
+    // // Check for pipe commands
+    // size_t pipe_pos = cmd_s.find("|&");
+    // if (pipe_pos == string::npos) {
+    //     pipe_pos = cmd_s.find('|');
+    // }
+    // if (pipe_pos != string::npos) {
+    //     // Detected a pipe command
+    //     std::cout << "pipe command line " << cmd_line << std::endl;
+    //     std::cout << "pipe command line string " << cmd_s << std::endl;
+    //     return new PipeCommand(cmd_line);
+    // }
 
     // Check for pipe commands
     size_t pipe_pos = cmd_s.find("|&");
+    bool redirect_stderr = false;
     if (pipe_pos == string::npos) {
+        // we didn't find "|&"
         pipe_pos = cmd_s.find('|');
+    } else {
+        redirect_stderr = true;
     }
+
     if (pipe_pos != string::npos) {
         // Detected a pipe command
-        return new PipeCommand(cmd_line);
+        std::cout << "pipe command line: " << cmd_line << std::endl;
+        std::cout << "pipe command line string: " << cmd_s << std::endl;
+        
+        // Split the command into two parts
+        std::string command1 = _trim(cmd_s.substr(0, pipe_pos));
+        std::string command2 = _trim(cmd_s.substr(pipe_pos + (redirect_stderr ? 2 : 1)));
+        
+        std::cout << "command1: [" << command1 << "]" << std::endl;
+        std::cout << "command2: [" << command2 << "]" << std::endl;
+        
+        return new PipeCommand(cmd_line, command1, command2, redirect_stderr);
     }
 
     // Check for redirection
@@ -581,7 +612,7 @@ RedirectionCommand::RedirectionCommand(const std::string &cmd_line, const std::s
         : Command(cmd_line.c_str()), output_file(output_file), command(command), append(append) {}
 ListDirCommand::ListDirCommand(const char* cmd_line) : Command(cmd_line) {}
 WhoAmICommand::WhoAmICommand(const char *cmd_line) : Command(cmd_line) {}
-PipeCommand::PipeCommand(const char *cmd_line) : Command(cmd_line) {}
+PipeCommand::PipeCommand(const std::string& cmd_line, const std::string& cmd1, const std::string& cmd2, bool redirect_stderr) : Command(cmd_line.c_str()), command1(cmd1), command2(cmd2), redirect_stderr(redirect_stderr) {}
 NetInfo::NetInfo(const char *cmd_line) : Command(cmd_line) {}
 
 void WhoAmICommand::execute() {
@@ -662,20 +693,120 @@ void WhoAmICommand::getUserInfo(uid_t uid, std::string &username, std::string &h
     }
 }
 
+// void PipeCommand::execute() {
+//     // Determine the type of pipe and split the command
+//     std::cout << "before command line in PipeCommand: " << cmd_line << std::endl;
+
+//     string cmd = string(cmd_line);
+
+//     std::cout << "Full command line in PipeCommand: " << cmd << std::endl;
+
+//     size_t pipe_pos = cmd.find("|&");
+//     bool redirect_stderr = false;
+
+//     if (pipe_pos == string::npos) {
+//         pipe_pos = cmd.find('|');
+//     } else {
+//         redirect_stderr = true;
+//     }
+
+//     string command1 = _trim(cmd.substr(0, pipe_pos));
+//     string command2 = _trim(cmd.substr(pipe_pos + (redirect_stderr ? 2 : 1)));
+
+//     std::cout << "command1 " << command1 << std::endl;
+//     std::cout << "command2 " << command2 << std::endl;
+
+//     // Create a pipe
+//     int pipe_fd[2];
+//     if (pipe(pipe_fd) == -1) {
+//         perror("smash error: pipe failed");
+//         return;
+//     }
+//     SmallShell& smash = SmallShell::getInstance();
+
+//     pid_t pid1 = fork();
+//     if (pid1 == -1) {
+//         perror("smash error: fork failed");
+//         return;
+//     }
+
+//     if (pid1 == 0) {
+//         // Child process 1 (command1)
+//         setpgrp();
+//         if (close(pipe_fd[0]) == -1) { // Close unused read end
+//             perror("smash error: close failed");
+//             exit(1); // Exit child process
+//         }
+//         if (dup2(pipe_fd[1], redirect_stderr ? STDERR_FILENO : STDOUT_FILENO) == -1) {
+//             perror("smash error: dup2 failed");
+//             exit(1); // Exit child process
+//         }
+
+//         if (close(pipe_fd[1]) == -1) { // Close write end after redirecting
+//             perror("smash error: close failed");
+//             exit(1); // Exit child process
+//         }
+
+//         // Execute command1 using CreateCommand
+//         Command* cmd1 = smash.CreateCommand(command1.c_str());
+//         if (cmd1) {
+//             cmd1->execute();
+//             delete cmd1;
+//             exit(0); // Exit child process
+//         }
+//         exit(1);
+//     }
+
+//     pid_t pid2 = fork();
+//     if (pid2 == -1) {
+//         perror("smash error: fork failed");
+//         return;
+//     }
+
+//     if (pid2 == 0) {
+//         // Child process 2 (command2)
+//         setpgrp();
+//         if (close(pipe_fd[1]) == -1) { // Close unused write end
+//             perror("smash error: close failed");
+//             exit(1); // Exit child process
+//         }
+//         if (dup2(pipe_fd[0], STDIN_FILENO) == -1) { // Redirect stdin to pipe
+//             perror("smash error: dup2 failed");
+//             exit(1); // Exit child process
+//         }
+
+//         if (close(pipe_fd[0]) == -1) { // Close read end after redirecting
+//             perror("smash error: close failed");
+//             exit(1); // Exit child process
+//         }
+
+//           // Execute command1 using CreateCommand
+//         Command* cmd2 = smash.CreateCommand(command2.c_str());
+//         if (cmd2) {
+//             cmd2->execute();
+//             delete cmd2;
+//             exit(1); // Exit child process
+//         }
+//         exit(0); // Exit child process 
+//     }
+
+//     // Parent process
+//     if (close(pipe_fd[0]) == -1) { // Close read end
+//         perror("smash error: close failed");
+//     }
+
+//     if (close(pipe_fd[1]) == -1) { // Close write end
+//         perror("smash error: close failed");
+//     }
+
+//     waitpid(pid1, nullptr, 0); // Wait for command1
+//     waitpid(pid2, nullptr, 0); // Wait for command2
+
+// }
+
 void PipeCommand::execute() {
     // Determine the type of pipe and split the command
-    string cmd = cmd_line;
-    size_t pipe_pos = cmd.find("|&");
-    bool redirect_stderr = false;
-
-    if (pipe_pos == string::npos) {
-        pipe_pos = cmd.find('|');
-    } else {
-        redirect_stderr = true;
-    }
-
-    string command1 = _trim(cmd.substr(0, pipe_pos));
-    string command2 = _trim(cmd.substr(pipe_pos + (redirect_stderr ? 2 : 1)));
+    std::cout << "Executing PipeCommand: [" << command1 << "] | [" << command2 << "]" << std::endl;
 
     // Create a pipe
     int pipe_fd[2];

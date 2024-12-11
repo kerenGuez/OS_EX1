@@ -130,6 +130,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
         cmd_s = _trim(expanded_cmd);
         firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
+        cmd_line = cmd_s.c_str(); // Update cmd_line
     }
 
     // Check for pipe commands

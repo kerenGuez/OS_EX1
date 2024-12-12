@@ -693,13 +693,14 @@ void PipeCommand::execute() {
             perror("smash error: close failed");
             exit(1); // Exit child process
         }
-        if (dup2(pipe_fd[1], STDOUT_FILENO) == -1) {
+
+        if (dup2(pipe_fd[1], redirect_stderr ? STDERR_FILENO : STDOUT_FILENO) == -1) {
             perror("smash error: dup2 failed");
             exit(1); // Exit child process
         }
 
-        if (redirect_stderr && dup2(pipe_fd[1], STDERR_FILENO) == -1) {
-            perror("smash error: dup2 failed");
+        if (close(pipe_fd[1]) == -1) { // Close write end after redirecting
+            perror("smash error: close failed");
             exit(1); // Exit child process
         }
 

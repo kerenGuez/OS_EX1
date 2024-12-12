@@ -113,11 +113,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         return nullptr; // Return nullptr for empty commands
     }
     std::string original_cmd_line(cmd_line);
-    bool is_background = _isBackgroundComamnd(cmd_line);
-    if (is_background) {
-        _removeBackgroundSign(const_cast<char*>(cmd_line));
-        _removeBackgroundSign(const_cast<char*>(cmd_s.c_str()));
-    }
+
     string firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n"));
     firstWord = _trim(firstWord);
 
@@ -130,12 +126,18 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         std::string expanded_cmd = aliasIter->second + cmd_s.substr(firstWord.size());;
         cmd_s = _trim(expanded_cmd);
         firstWord = cmd_s.substr(0, cmd_s.find_first_of(" \n")); // Update firstWord
-        cmd_line = cmd_s.c_str(); // Update cmd_line
+        cmd_line = strdup(cmd_s.c_str()); // Update cmd_line
+    }
+    bool is_background = _isBackgroundComamnd(cmd_line);
+    if (is_background) {
+        _removeBackgroundSign(const_cast<char*>(cmd_line));
+        _removeBackgroundSign(const_cast<char*>(cmd_s.c_str()));
     }
 
     // If the command is just "alias" (no other arguments), return aliasCommand
     if (firstWord == "alias" && cmd_s.size() == 5) {
-        return new aliasCommand(cmd_line);  // Just listing aliases
+        auto alias_cmd = string(cmd_line);
+        return new aliasCommand(cmd_line, alias_cmd);  // Just listing aliases
     }
 
     // If the command is valid alias
@@ -144,7 +146,8 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
 
     string input = string(cmd_line);
     if (std::regex_match(input, match, alias_regex)) {
-        return new aliasCommand(cmd_line);
+        auto alias_cmd = string(cmd_line);
+        return new aliasCommand(cmd_line, alias_cmd);
     }
 
     // Check for pipe commands
@@ -203,7 +206,8 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         return new ChangeDirCommand(cmd_line, &plastPwd);
     }
     else if (firstWord == "alias") {
-        return new aliasCommand(cmd_line);
+        auto alias_cmd = string(cmd_line);
+        return new aliasCommand(cmd_line, alias_cmd);
     }
     else if (firstWord == "unalias") {
         return new unaliasCommand(cmd_line);
@@ -214,8 +218,10 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
     else if (firstWord == "netinfo") {
         return new NetInfo(cmd_line);
     }
+
+    string cmd_to_send = string(cmd_line);
     // If not a built-in command, treat it as an external command
-    return new ExternalCommand(cmd_line, is_background, original_cmd_line);
+    return new ExternalCommand(cmd_line,cmd_to_send, is_background, original_cmd_line);
 }
 
 void SmallShell::executeCommand(const char *cmd_line) {
@@ -255,7 +261,7 @@ ShowPidCommand::ShowPidCommand(const char *cmd_line) : BuiltInCommand(cmd_line) 
 GetCurrDirCommand::GetCurrDirCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 ChangeDirCommand::ChangeDirCommand(const char *cmd_line, char **plastPwd)
         : BuiltInCommand(cmd_line), plastPwd(plastPwd) {}
-aliasCommand::aliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
+aliasCommand::aliasCommand(const char *cmd_line, string &cmd) : BuiltInCommand(cmd_line), command(cmd) {}
 unaliasCommand::unaliasCommand(const char *cmd_line) : BuiltInCommand(cmd_line) {}
 
 // chprompt command (built in command)
@@ -276,7 +282,13 @@ void ChpromptCommand::execute() {
 // show pid command (built in command)
 void ShowPidCommand::execute() {
     SmallShell::getInstance();
-    std::cout << "smash pid is " << getpid() << std::endl;
+    pid_t pid = getpid();
+    if (pid == -1) {
+        perror("smash error: getpid failed");
+    }
+    else {
+        std::cout << "smash pid is " << getpid() << std::endl;
+    }
 }
 
 // pwd command (built in command)
@@ -490,6 +502,7 @@ void aliasCommand::execute() {
     std::smatch match;
 
     char* args[COMMAND_MAX_ARGS];
+    cmd_line = command.c_str();
     int args_count = _parseCommandLine(cmd_line, args);
 
     if (args_count == 1) {
@@ -559,10 +572,11 @@ void unaliasCommand::execute() {
 /**
  * External commands implementation
  */
-ExternalCommand::ExternalCommand(const char *cmd_line, bool is_background, string &original) : Command(cmd_line), is_background(is_background), original_cmd(original) {}
+ExternalCommand::ExternalCommand(const char *cmd_line, string &com, bool is_background, string &original) : Command(cmd_line), command(com), is_background(is_background), original_cmd(original) {}
 
 void ExternalCommand::execute() {
     char *args[COMMAND_MAX_ARGS];
+    cmd_line = command.c_str();
     int arg_count = _parseCommandLine(cmd_line, args);
 
     pid_t pid = fork();

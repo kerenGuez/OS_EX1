@@ -37,9 +37,10 @@ public:
 
 class ExternalCommand : public Command {
 public:
+    string command;
     bool is_background = false;
     string original_cmd;
-    ExternalCommand(const char *cmd_line, bool is_background, string &original_cmd);
+    ExternalCommand(const char *cmd_line, string &command, bool is_background, string &original_cmd);
     virtual ~ExternalCommand() {}
     void execute() override;
 };
@@ -210,7 +211,8 @@ public:
 
 class aliasCommand : public BuiltInCommand {
 public:
-    aliasCommand(const char *cmd_line);
+    string command;
+    aliasCommand(const char *cmd_line, string &command);
 
     virtual ~aliasCommand() {
     }

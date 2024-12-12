@@ -133,6 +133,20 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
         cmd_line = cmd_s.c_str(); // Update cmd_line
     }
 
+    // If the command is just "alias" (no other arguments), return aliasCommand
+    if (firstWord == "alias" && cmd_s.size() == 5) {
+        return new aliasCommand(cmd_line);  // Just listing aliases
+    }
+
+    // If the command is valid alias
+    std::regex alias_regex("^alias ([a-zA-Z0-9_]+)='([^']*)'$");
+    std::smatch match;
+
+    string input = string(cmd_line);
+    if (std::regex_match(input, match, alias_regex)) {
+        return new aliasCommand(cmd_line);
+    }
+
     // Check for pipe commands
     size_t pipe_pos = cmd_s.find("|&");
     bool redirect_stderr = false;

@@ -119,7 +119,7 @@ Command *SmallShell::CreateCommand(const char *cmd_line) {
 
     // Check if the command matches an alias
     SmallShell& smash = SmallShell::getInstance();
-    auto& aliases = smash.getAliases();
+    auto& aliases = smash.getAliasesMap();
     auto aliasIter = aliases.find(firstWord);
     if (aliasIter != aliases.end()) {
         // Expand the alias
@@ -234,7 +234,11 @@ void SmallShell::executeCommand(const char *cmd_line) {
     // Please note that you must fork smash process for some commands (e.g., external commands....)
 }
 
-map<string, string>& SmallShell::getAliases() {
+std::list<std::pair<std::string, std::string>>& SmallShell::getAliases() {
+    return alias_list;
+}
+
+unordered_map<string, string>& SmallShell::getAliasesMap() {
     return aliases;
 }
 
@@ -479,6 +483,7 @@ void KillCommand::execute() {
         return;
     }
 
+    std::cout << "signal number " << signum << " was sent to pid " << job->pid << std::endl;
     if (kill(job->pid, signum) == -1) {
         perror("smash error: kill failed");
         cleanupArgs(args, args_count);
@@ -488,15 +493,14 @@ void KillCommand::execute() {
     if (job->pid == smash_pid) {
         smash.fg_pid = -1;
     }
-    std::cout << "signal number " << signum << " was sent to pid " << job->pid << std::endl;
     cleanupArgs(args, args_count);
 }
 
 // alias command (built in command)
 void aliasCommand::execute() {
     SmallShell& smash = SmallShell::getInstance();
-    auto& aliases = smash.getAliases();
-
+    auto& aliases = smash.getAliasesMap();
+    auto& alias_list = smash.getAliases();
     // Regex to validate the alias format
     std::regex alias_regex("^alias ([a-zA-Z0-9_]+)='([^']*)'$");
     std::smatch match;
@@ -507,14 +511,15 @@ void aliasCommand::execute() {
 
     if (args_count == 1) {
         // No arguments provided; list all aliases
-        for (const auto& entry : aliases) {
+        for (const auto& entry : alias_list) {
             std::cout << entry.first << "='" << entry.second << "'" << std::endl;
         }
         cleanupArgs(args, args_count);
         return;
     }
 
-    string input = string(cmd_line);
+    string input = _trim(string(cmd_line));
+//    string input = string(cmd_line);
     if (std::regex_match(input, match, alias_regex)) {
         string name = match[1];    // Extract the alias name
         string command = match[2]; // Extract the aliased command
@@ -528,6 +533,7 @@ void aliasCommand::execute() {
 
         // Add the alias
         aliases[name] = command;
+        alias_list.emplace_back(name, command);
     } else {
         // Invalid syntax
         std::cerr << "smash error: alias: invalid alias format" << std::endl;
@@ -539,7 +545,8 @@ void aliasCommand::execute() {
 // unalias command (built in command)
 void unaliasCommand::execute() {
     SmallShell& smash = SmallShell::getInstance();
-    auto& aliases = smash.getAliases();
+    auto& aliases = smash.getAliasesMap();
+    auto& aliases_list = smash.getAliases();
 
     char *args[COMMAND_MAX_ARGS];
     int args_count = _parseCommandLine(cmd_line, args);
@@ -564,6 +571,9 @@ void unaliasCommand::execute() {
 
         // Remove the alias
         aliases.erase(alias_name);
+        aliases_list.remove_if([&alias_name](const std::pair<std::string, std::string>& alias) {
+            return alias.first == alias_name;
+        });
     }
 
     cleanupArgs(args, args_count);

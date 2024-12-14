@@ -7,11 +7,13 @@
 #include <set>
 #include <map> 
 #include <regex>
+#include <unordered_map>
 
 using std::string;
 using std::list;
 using std::set;
 using std::map;
+using std::unordered_map;
 
 #define COMMAND_MAX_LENGTH (200)
 #define COMMAND_MAX_ARGS (20)
@@ -236,7 +238,8 @@ private:
     // TODO: Add your data members
     SmallShell();
     char *plastPwd;
-    map<string, string> aliases;
+    unordered_map<string, string> aliases;
+    std::list<std::pair<std::string, std::string>> alias_list;
 
 public:
     string prompt;
@@ -259,7 +262,8 @@ public:
     void executeCommand(const char *cmd_line);
 
     // TODO: add extra methods as needed
-    map<string, string>& getAliases();
+    list<std::pair<std::string, std::string>>& getAliases();
+    unordered_map<string, string>& getAliasesMap();
 
     bool isReservedCommand(const string &command) const;
 };

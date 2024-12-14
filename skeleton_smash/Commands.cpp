@@ -574,10 +574,21 @@ void unaliasCommand::execute() {
  */
 ExternalCommand::ExternalCommand(const char *cmd_line, string &com, bool is_background, string &original) : Command(cmd_line), command(com), is_background(is_background), original_cmd(original) {}
 
+void removeSurroundingQuotes(char *args[], int arg_count) {
+    for (int i = 1; i < arg_count; ++i) {
+        std::string arg(args[i]);
+        if (arg.size() > 1 && ((arg.front() == '"' && arg.back() == '"') || (arg.front() == '\'' && arg.back() == '\''))) {
+            arg = arg.substr(1, arg.size() - 2);
+            strcpy(args[i], arg.c_str());
+        }
+    }
+}
+
 void ExternalCommand::execute() {
     char *args[COMMAND_MAX_ARGS];
     cmd_line = command.c_str();
     int arg_count = _parseCommandLine(cmd_line, args);
+    removeSurroundingQuotes(args, arg_count);
 
     pid_t pid = fork();
     if (pid == -1) {
